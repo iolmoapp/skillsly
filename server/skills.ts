@@ -8,6 +8,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -195,6 +196,129 @@ export function loadSkillsCatalog(configuredDir?: string): LoadedSkillsCatalog {
     dirExists: true,
     skills: scanSkillsDirectory(skillsDir),
   };
+}
+
+export const VALID_SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+export function validateSkillName(raw: string): string {
+  const trimmed = raw.trim();
+  if (!VALID_SKILL_NAME.test(trimmed) || trimmed === "." || trimmed === "..") {
+    throw new Error(
+      "Skill name must start with a letter or digit and use only letters, digits, '.', '_', or '-' (max 64 chars).",
+    );
+  }
+  return trimmed;
+}
+
+function isStrictlyInsideDir(candidate: string, parentDir: string): boolean {
+  const rel = path.relative(path.resolve(parentDir), path.resolve(candidate));
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function buildSkillMarkdown(name: string, description: string | undefined, rawInstructions: string): string {
+  const trimmedBody = rawInstructions.trim();
+  const frontmatterMatch = trimmedBody.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  let body = trimmedBody;
+  let effectiveDescription = description?.trim() || undefined;
+
+  if (frontmatterMatch) {
+    const parsed = parseSkillFrontmatter(trimmedBody);
+    if (!effectiveDescription && parsed.description) {
+      effectiveDescription = parsed.description;
+    }
+    body = trimmedBody.slice(frontmatterMatch[0].length).trim();
+  }
+
+  const lines = ["---", `name: ${name}`];
+  if (effectiveDescription) {
+    lines.push(`description: ${JSON.stringify(effectiveDescription)}`);
+  }
+  lines.push("---", "");
+  if (body) lines.push(body, "");
+  return lines.join("\n");
+}
+
+/**
+ * Creates a brand-new skill atomically inside the canonical vault directory.
+ */
+export function createSkillInVault(
+  configuredDir: string | undefined,
+  input: { name: string; description?: string; instructions: string },
+): { skillsDir: string; dirPath: string; name: string } {
+  const name = validateSkillName(input.name);
+  const instructions = input.instructions.trim();
+  if (!instructions) {
+    throw new Error("Skill instructions cannot be empty.");
+  }
+
+  const skillsDir = resolveSkillsDir(configuredDir);
+  const existing = loadSkillsCatalog(configuredDir);
+  if (existing.skills.some((s) => s.name === name)) {
+    throw new Error(`Skill "${name}" already exists.`);
+  }
+
+  const destDir = path.resolve(skillsDir, name);
+  if (!isStrictlyInsideDir(destDir, skillsDir)) {
+    throw new Error("Invalid skill destination path.");
+  }
+  if (existsSync(destDir)) {
+    throw new Error(`A folder named "${name}" already exists in ${skillsDir}.`);
+  }
+
+  mkdirSync(skillsDir, { recursive: true, mode: 0o755 });
+  const content = buildSkillMarkdown(name, input.description, instructions);
+  const tmpDir = path.join(skillsDir, `.skillsly-create-${name}-${process.pid}`);
+  try {
+    rmSync(tmpDir, { recursive: true, force: true });
+    mkdirSync(tmpDir, { recursive: true, mode: 0o755 });
+    writeFileSync(path.join(tmpDir, "SKILL.md"), content, { encoding: "utf8", mode: 0o644 });
+    renameSync(tmpDir, destDir);
+    return { skillsDir, dirPath: destDir, name };
+  } catch (err) {
+    rmSync(tmpDir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+/**
+ * Permanently removes a skill directory from the canonical vault, verifying strict containment.
+ */
+export function deleteSkillFromVault(
+  configuredDir: string | undefined,
+  skillName: string,
+): { skillsDir: string; removedDir: string | null; removedSkillFile: string | null } {
+  const trimmed = skillName.trim();
+  if (!trimmed || trimmed === "." || trimmed === "..") {
+    throw new Error("Invalid skill name.");
+  }
+
+  const skillsDir = resolveSkillsDir(configuredDir);
+  if (!existsSync(skillsDir)) {
+    return { skillsDir, removedDir: null, removedSkillFile: null };
+  }
+
+  const catalog = loadSkillsCatalog(configuredDir);
+  const matched = catalog.skills.find((s) => s.name === trimmed);
+  let targetDir: string | null = matched?.dirPath ?? null;
+  const removedSkillFile = matched?.skillFile ?? null;
+
+  if (!targetDir && !trimmed.includes("/") && !trimmed.includes("\\")) {
+    const candidate = path.resolve(skillsDir, trimmed);
+    if (isStrictlyInsideDir(candidate, skillsDir) && existsSync(candidate)) {
+      targetDir = candidate;
+    }
+  }
+
+  if (!targetDir) {
+    return { skillsDir, removedDir: null, removedSkillFile: null };
+  }
+
+  // Enforce strict containment against both configured and resolved realpath roots.
+  if (!isStrictlyInsideDir(targetDir, skillsDir)) {
+    throw new Error(`Refusing to delete path outside ${skillsDir}.`);
+  }
+  rmSync(targetDir, { recursive: true, force: true });
+  return { skillsDir, removedDir: targetDir, removedSkillFile };
 }
 
 /**

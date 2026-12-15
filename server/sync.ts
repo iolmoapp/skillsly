@@ -24,6 +24,8 @@ import {
 import { buildPiDisablePatterns } from "./isolation";
 import { paseoHomeDir, resolveExecutableOnHost } from "./runtime-bin";
 import {
+  createSkillInVault,
+  deleteSkillFromVault,
   importSkillDirIntoVault,
   loadSkillsCatalog,
   type ParsedSkill,
@@ -173,6 +175,7 @@ export class SkillslySyncManager {
   private selfWriteUntil = new Map<string, number>();
   private watchers: FSWatcher[] = [];
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
   private running = false;
   private rerunRequested = false;
   private lastImportedCount = 0;
@@ -184,6 +187,15 @@ export class SkillslySyncManager {
     private readonly readConfig: () => Promise<SyncRuntimeConfig>,
     private readonly onCatalogChanged: () => void,
   ) {}
+
+  private runSerialized<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(task, task);
+    this.queue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
 
   private markSelfWrite(targetPath: string): void {
     const resolved = path.resolve(targetPath);
@@ -229,124 +241,362 @@ export class SkillslySyncManager {
       this.rerunRequested = true;
       return this.getStatus();
     }
-    this.running = true;
-    try {
+    return this.runSerialized(async () => {
+      this.running = true;
+      try {
+        return await this.syncNowUnlocked();
+      } finally {
+        this.running = false;
+        if (this.rerunRequested) {
+          this.rerunRequested = false;
+          this.scheduleSync();
+        }
+      }
+    });
+  }
+
+  private async syncNowUnlocked(): Promise<SyncSummary> {
+    const cfg = await this.readConfig();
+    const canonicalDir = resolveSkillsDir(cfg.skillsDir);
+    if (!cfg.syncCliConfigs) {
+      return this.buildSummary(cfg, 0);
+    }
+
+    const enabledPlatforms = this.getEnabledPlatforms(cfg);
+    const ledger = this.store.getSyncLedger();
+    const knownSet = new Set(ledger.knownSkills);
+
+    // Step 1: Load current canonical vault.
+    let loaded = loadSkillsCatalog(cfg.skillsDir);
+    const existingNames = new Set(loaded.skills.map((s) => s.name));
+    const realCanonicalDir = safeRealpath(canonicalDir);
+
+    // Step 2: Import newly added external skills from every enabled & installed platform.
+    const toImport = new Map<string, string>();
+    for (const id of SYNC_PLATFORM_IDS) {
+      if (!enabledPlatforms.has(id) || !detectPlatformInstalled(id)) continue;
+      const meta = platformMeta(id);
+      for (const dir of meta.dirs) {
+        if (!existsSync(dir)) continue;
+        if (safeRealpath(dir) === realCanonicalDir) continue;
+        let discovered: ParsedSkill[] = [];
+        try {
+          discovered = scanSkillsDirectory(dir);
+        } catch (err) {
+          this.platformErrors.set(id, err instanceof Error ? err.message : String(err));
+          continue;
+        }
+        for (const skill of discovered) {
+          const realSkillDir = safeRealpath(skill.dirPath);
+          if (isSameOrInside(realSkillDir, realCanonicalDir)) continue;
+          if (existingNames.has(skill.name) || knownSet.has(skill.name) || toImport.has(skill.name)) {
+            continue;
+          }
+          toImport.set(skill.name, skill.dirPath);
+        }
+      }
+    }
+
+    let importedCount = 0;
+    if (toImport.size > 0) {
+      this.markSelfWrite(canonicalDir);
+      for (const [name, srcDir] of toImport) {
+        try {
+          const imported = importSkillDirIntoVault(canonicalDir, name, srcDir);
+          if (imported) importedCount += 1;
+        } catch (err) {
+          console.warn(`[skillsly] Failed to import skill "${name}" from ${srcDir}:`, err);
+        }
+      }
+      if (importedCount > 0) {
+        loaded = loadSkillsCatalog(cfg.skillsDir);
+      }
+    }
+    this.lastImportedCount = importedCount;
+
+    // Step 3: Fan out General Settings enabled skills as symlinks + apply disabled overrides.
+    const enabledSkills = loaded.skills.filter((s) => this.store.resolveDefault(s));
+    const disabledSkills = loaded.skills.filter((s) => !this.store.resolveDefault(s));
+    const allCanonicalNames = new Set(loaded.skills.map((s) => s.name));
+    const nextExportedByPlatform: Record<string, string[]> = { ...ledger.exportedByPlatform };
+    const nextDisabledByPlatform: Record<string, string[]> = {
+      ...ledger.disabledAppliedByPlatform,
+    };
+
+    for (const id of SYNC_PLATFORM_IDS) {
+      this.platformErrors.delete(id);
+      if (!enabledPlatforms.has(id) || !detectPlatformInstalled(id)) continue;
+      const meta = platformMeta(id);
+      const prevExported = new Set(ledger.exportedByPlatform[id] ?? []);
+      const prevDisabled = new Set(ledger.disabledAppliedByPlatform[id] ?? []);
+
+      try {
+        let syncedCount = 0;
+        for (const targetDir of meta.dirs) {
+          if (safeRealpath(targetDir) === realCanonicalDir) continue;
+          syncedCount = this.syncTargetSkillsDir(
+            targetDir,
+            enabledSkills,
+            allCanonicalNames,
+            prevExported,
+            realCanonicalDir,
+          );
+        }
+
+        // Also keep standalone CLI disable configs in sync for CLIs that scan ~/.agents/skills/.
+        this.syncPlatformDisableOverrides(id, enabledSkills, disabledSkills, prevDisabled);
+
+        this.platformCounts.set(id, syncedCount);
+        nextExportedByPlatform[id] = enabledSkills.map((s) => s.name);
+        nextDisabledByPlatform[id] = disabledSkills.map((s) => s.name);
+      } catch (err) {
+        this.platformErrors.set(id, err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    this.store.updateSyncLedger({
+      knownSkills: [...allCanonicalNames].sort(),
+      exportedByPlatform: nextExportedByPlatform,
+      disabledAppliedByPlatform: nextDisabledByPlatform,
+      lastSyncAt: new Date().toISOString(),
+    });
+
+    if (importedCount > 0) {
+      this.onCatalogChanged();
+    }
+
+    return this.buildSummary(cfg, importedCount);
+  }
+
+  /**
+   * Creates a brand-new skill in the canonical vault and fans it out across every synced platform.
+   */
+  async createSkill(input: {
+    name: string;
+    description?: string;
+    instructions: string;
+    enabledByDefault?: boolean;
+  }): Promise<string> {
+    return this.runSerialized(async () => {
       const cfg = await this.readConfig();
       const canonicalDir = resolveSkillsDir(cfg.skillsDir);
-      if (!cfg.syncCliConfigs) {
-        return this.buildSummary(cfg, 0);
+      const vaultExistedBefore = existsSync(canonicalDir);
+
+      this.markSelfWrite(canonicalDir);
+      const created = createSkillInVault(cfg.skillsDir, input);
+
+      const loaded = loadSkillsCatalog(cfg.skillsDir);
+      this.store.applyDefaultUpdates(
+        { [created.name]: input.enabledByDefault ?? true },
+        loaded.skills,
+      );
+
+      if (cfg.syncCliConfigs) {
+        await this.syncNowUnlocked();
+      }
+      if (!vaultExistedBefore) {
+        await this.startWatchers();
+      }
+      this.onCatalogChanged();
+      return created.name;
+    });
+  }
+
+  /**
+   * Permanently deletes a skill from the canonical vault, every installed CLI/Bot directory,
+   * every platform disable config, and persisted state so watchers can never re-import it.
+   */
+  async deleteSkillEverywhere(skillName: string): Promise<void> {
+    return this.runSerialized(async () => {
+      const trimmed = skillName.trim();
+      if (!trimmed || trimmed === "." || trimmed === "..") {
+        throw new Error("Invalid skill name.");
       }
 
-      const enabledPlatforms = this.getEnabledPlatforms(cfg);
-      const ledger = this.store.getSyncLedger();
-      const knownSet = new Set(ledger.knownSkills);
-
-      // Step 1: Load current canonical vault.
-      let loaded = loadSkillsCatalog(cfg.skillsDir);
-      const existingNames = new Set(loaded.skills.map((s) => s.name));
+      const cfg = await this.readConfig();
+      const canonicalDir = resolveSkillsDir(cfg.skillsDir);
       const realCanonicalDir = safeRealpath(canonicalDir);
+      const beforeCatalog = loadSkillsCatalog(cfg.skillsDir);
+      const matched = beforeCatalog.skills.find((s) => s.name === trimmed);
+      const matchedDir = matched?.dirPath ?? null;
+      const matchedRealDir = matchedDir ? safeRealpath(matchedDir) : null;
+      const matchedBase = matchedDir ? path.basename(matchedDir) : null;
+      const matchedSkillFile = matched?.skillFile ?? null;
 
-      // Step 2: Import newly added external skills from every enabled & installed platform.
-      const toImport = new Map<string, string>();
+      // Suppress watcher noise across canonical and every platform directory before mutating disk.
+      this.markSelfWrite(canonicalDir);
       for (const id of SYNC_PLATFORM_IDS) {
-        if (!enabledPlatforms.has(id) || !detectPlatformInstalled(id)) continue;
+        for (const dir of platformMeta(id).dirs) {
+          this.markSelfWrite(dir);
+        }
+      }
+
+      // Step 1: Purge from every installed platform (even if currently paused) before syncing.
+      for (const id of SYNC_PLATFORM_IDS) {
         const meta = platformMeta(id);
         for (const dir of meta.dirs) {
           if (!existsSync(dir)) continue;
           if (safeRealpath(dir) === realCanonicalDir) continue;
-          let discovered: ParsedSkill[] = [];
+          this.removeSkillFromTargetDir(dir, trimmed, matchedBase, matchedDir, matchedRealDir);
+        }
+        this.removeSkillFromPlatformDisableConfig(id, trimmed, matchedBase, matchedSkillFile);
+      }
+
+      // Step 2: Permanently delete from the canonical vault.
+      deleteSkillFromVault(cfg.skillsDir, trimmed);
+
+      // Step 3: Clean persisted defaults, session maps, and sync ledger.
+      this.store.purgeSkill(trimmed);
+
+      // Step 4: Refresh counts and ledger cleanly across enabled platforms.
+      if (cfg.syncCliConfigs) {
+        await this.syncNowUnlocked();
+      }
+      this.onCatalogChanged();
+    });
+  }
+
+  private removeSkillFromTargetDir(
+    targetDir: string,
+    skillName: string,
+    matchedBase: string | null,
+    matchedDir: string | null,
+    matchedRealDir: string | null,
+  ): void {
+    const resolvedTarget = path.resolve(targetDir);
+    try {
+      for (const entry of readdirSync(resolvedTarget)) {
+        if (entry.startsWith(".")) continue;
+        const fullPath = path.join(resolvedTarget, entry);
+        let shouldDelete = entry === skillName || (matchedBase !== null && entry === matchedBase);
+
+        if (!shouldDelete) {
           try {
-            discovered = scanSkillsDirectory(dir);
-          } catch (err) {
-            this.platformErrors.set(id, err instanceof Error ? err.message : String(err));
-            continue;
-          }
-          for (const skill of discovered) {
-            const realSkillDir = safeRealpath(skill.dirPath);
-            if (isSameOrInside(realSkillDir, realCanonicalDir)) continue;
-            if (existingNames.has(skill.name) || knownSet.has(skill.name) || toImport.has(skill.name)) {
-              continue;
+            const st = lstatSync(fullPath);
+            if (st.isSymbolicLink()) {
+              const linkTarget = readlinkSync(fullPath);
+              const resolvedLink = safeRealpath(fullPath);
+              if (
+                (matchedDir &&
+                  path.resolve(resolvedTarget, linkTarget) === path.resolve(matchedDir)) ||
+                (matchedRealDir && resolvedLink === matchedRealDir)
+              ) {
+                shouldDelete = true;
+              }
             }
-            toImport.set(skill.name, skill.dirPath);
+          } catch {
+            // Ignore broken entry.
           }
         }
-      }
 
-      let importedCount = 0;
-      if (toImport.size > 0) {
-        this.markSelfWrite(canonicalDir);
-        for (const [name, srcDir] of toImport) {
-          try {
-            const imported = importSkillDirIntoVault(canonicalDir, name, srcDir);
-            if (imported) importedCount += 1;
-          } catch (err) {
-            console.warn(`[skillsly] Failed to import skill "${name}" from ${srcDir}:`, err);
-          }
-        }
-        if (importedCount > 0) {
-          loaded = loadSkillsCatalog(cfg.skillsDir);
-        }
-      }
-      this.lastImportedCount = importedCount;
-
-      // Step 3: Fan out General Settings enabled skills as symlinks + apply disabled overrides.
-      const enabledSkills = loaded.skills.filter((s) => this.store.resolveDefault(s));
-      const disabledSkills = loaded.skills.filter((s) => !this.store.resolveDefault(s));
-      const allCanonicalNames = new Set(loaded.skills.map((s) => s.name));
-      const nextExportedByPlatform: Record<string, string[]> = { ...ledger.exportedByPlatform };
-      const nextDisabledByPlatform: Record<string, string[]> = {
-        ...ledger.disabledAppliedByPlatform,
-      };
-
-      for (const id of SYNC_PLATFORM_IDS) {
-        this.platformErrors.delete(id);
-        if (!enabledPlatforms.has(id) || !detectPlatformInstalled(id)) continue;
-        const meta = platformMeta(id);
-        const prevExported = new Set(ledger.exportedByPlatform[id] ?? []);
-        const prevDisabled = new Set(ledger.disabledAppliedByPlatform[id] ?? []);
-
-        try {
-          let syncedCount = 0;
-          for (const targetDir of meta.dirs) {
-            if (safeRealpath(targetDir) === realCanonicalDir) continue;
-            syncedCount = this.syncTargetSkillsDir(
-              targetDir,
-              enabledSkills,
-              allCanonicalNames,
-              prevExported,
-              realCanonicalDir,
-            );
-          }
-
-          // Also keep standalone CLI disable configs in sync for CLIs that scan ~/.agents/skills/.
-          this.syncPlatformDisableOverrides(id, enabledSkills, disabledSkills, prevDisabled);
-
-          this.platformCounts.set(id, syncedCount);
-          nextExportedByPlatform[id] = enabledSkills.map((s) => s.name);
-          nextDisabledByPlatform[id] = disabledSkills.map((s) => s.name);
-        } catch (err) {
-          this.platformErrors.set(id, err instanceof Error ? err.message : String(err));
+        if (shouldDelete) {
+          this.markSelfWrite(resolvedTarget);
+          rmSync(fullPath, { recursive: true, force: true });
         }
       }
 
-      this.store.updateSyncLedger({
-        knownSkills: [...allCanonicalNames].sort(),
-        exportedByPlatform: nextExportedByPlatform,
-        disabledAppliedByPlatform: nextDisabledByPlatform,
-        lastSyncAt: new Date().toISOString(),
-      });
+      // Catch nested copies whose SKILL.md frontmatter declares the same skill name.
+      for (const found of scanSkillsDirectory(resolvedTarget)) {
+        if (found.name !== skillName) continue;
+        const rel = path.relative(resolvedTarget, path.resolve(found.dirPath));
+        if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+          this.markSelfWrite(resolvedTarget);
+          rmSync(found.dirPath, { recursive: true, force: true });
+        }
+      }
+    } catch {
+      // Best-effort per-platform cleanup.
+    }
+  }
 
-      if (importedCount > 0) {
-        this.onCatalogChanged();
+  private removeSkillFromPlatformDisableConfig(
+    id: SyncPlatformId,
+    skillName: string,
+    matchedBase: string | null,
+    matchedSkillFile: string | null,
+  ): void {
+    try {
+      if (id === "pi") {
+        const settingsPath = path.join(piAgentDir(), "settings.json");
+        if (!existsSync(settingsPath)) return;
+        const doc = readJsonSafe<Record<string, unknown>>(settingsPath);
+        if (!doc || !Array.isArray(doc.skills)) return;
+        const clearNames = new Set<string>([skillName, ...(matchedBase ? [matchedBase] : [])]);
+        const normalizedFile = matchedSkillFile?.replace(/\\/g, "/") ?? null;
+        const nextList = doc.skills.filter((entry): entry is string => {
+          if (typeof entry !== "string") return false;
+          if (entry.startsWith("!") && clearNames.has(entry.slice(1))) return false;
+          if (normalizedFile && entry === `-${normalizedFile}`) return false;
+          return true;
+        });
+        if (nextList.length === doc.skills.length) return;
+        const nextDoc = { ...doc };
+        if (nextList.length > 0) nextDoc.skills = nextList;
+        else delete nextDoc.skills;
+        this.writeAtomicIfChanged(settingsPath, `${JSON.stringify(nextDoc, null, 2)}\n`, 0o600);
+        return;
       }
 
-      return this.buildSummary(cfg, importedCount);
-    } finally {
-      this.running = false;
-      if (this.rerunRequested) {
-        this.rerunRequested = false;
-        this.scheduleSync();
+      if (id === "codex") {
+        const tomlPath = path.join(codexHomeDir(), "config.toml");
+        if (!existsSync(tomlPath)) return;
+        const existing = readFileSync(tomlPath, "utf8");
+        if (!existing.includes("# skillsly:start")) return;
+        const prevDisabled = (this.store.getSyncLedger().disabledAppliedByPlatform.codex ?? []).filter(
+          (item) => item !== skillName,
+        );
+        const nextToml = replaceSkillslyCodexBlock(existing, prevDisabled);
+        this.writeAtomicIfChanged(tomlPath, nextToml, 0o600);
+        return;
       }
+
+      if (id === "opencode") {
+        const cfgPath = path.join(openCodeConfigDir(), "opencode.json");
+        if (!existsSync(cfgPath)) return;
+        const doc = readJsonSafe<Record<string, unknown>>(cfgPath);
+        if (!doc || typeof doc.permission !== "object" || !doc.permission || Array.isArray(doc.permission)) {
+          return;
+        }
+        const perm = { ...(doc.permission as Record<string, unknown>) };
+        if (typeof perm.skill !== "object" || !perm.skill || Array.isArray(perm.skill)) return;
+        const skillPerm = { ...(perm.skill as Record<string, unknown>) };
+        if (!(skillName in skillPerm)) return;
+        delete skillPerm[skillName];
+        const remainingKeys = Object.keys(skillPerm).filter((k) => k !== "*");
+        if (remainingKeys.length === 0) {
+          delete perm.skill;
+          if (Object.keys(perm).length === 0) delete doc.permission;
+          else doc.permission = perm;
+        } else {
+          perm.skill = skillPerm;
+          doc.permission = perm;
+        }
+        this.writeAtomicIfChanged(cfgPath, `${JSON.stringify(doc, null, 2)}\n`, 0o600);
+        return;
+      }
+
+      if (id === "claude") {
+        const settingsPath = path.join(claudeConfigDir(), "settings.json");
+        if (!existsSync(settingsPath)) return;
+        const doc = readJsonSafe<Record<string, unknown>>(settingsPath);
+        if (
+          !doc ||
+          typeof doc.skillOverrides !== "object" ||
+          !doc.skillOverrides ||
+          Array.isArray(doc.skillOverrides)
+        ) {
+          return;
+        }
+        const overrides = { ...(doc.skillOverrides as Record<string, unknown>) };
+        if (!(skillName in overrides)) return;
+        delete overrides[skillName];
+        const nextDoc = { ...doc };
+        if (Object.keys(overrides).length > 0) nextDoc.skillOverrides = overrides;
+        else delete nextDoc.skillOverrides;
+        this.writeAtomicIfChanged(settingsPath, `${JSON.stringify(nextDoc, null, 2)}\n`, 0o600);
+      }
+    } catch {
+      // Best-effort disable config cleanup.
     }
   }
 

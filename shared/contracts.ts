@@ -113,6 +113,25 @@ export const reloadSessionRpc = defineRpc({
   output: SessionStatePayloadSchema,
 });
 
+export const createSkillRpc = defineRpc({
+  name: "skillsly.skill.create",
+  input: z.object({
+    name: z.string().min(1).max(64),
+    description: z.string().max(400).optional(),
+    instructions: z.string().min(1).max(50_000),
+    enabledByDefault: z.boolean().optional(),
+  }),
+  output: SessionStatePayloadSchema,
+});
+
+export const deleteSkillRpc = defineRpc({
+  name: "skillsly.skill.delete",
+  input: z.object({
+    name: z.string().min(1).max(128),
+  }),
+  output: SessionStatePayloadSchema,
+});
+
 export const getSyncStatusRpc = defineRpc({
   name: "skillsly.sync.status",
   input: z.object({}),

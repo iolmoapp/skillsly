@@ -25,7 +25,8 @@ When **Bidirectional sync across terminal CLIs & Bots** is enabled in **Settings
   - **Codex CLI** (`~/.codex/skills` + `# skillsly:start ... # skillsly:end` `[[skills.config]]` block in `~/.codex/config.toml`)
   - **Claude Code CLI** (`~/.claude/skills` + `skillOverrides` in `~/.claude/settings.json`)
   - **Paseo Bots** (`$PASEO_HOME/plugin-data/personal-assistants/bots/*/workspace/.agents/skills`)
-- **Add once, sync everywhere:** Directory watchers detect any new skill added to Pi, OpenCode, Antigravity, Codex, Claude Code, or a Paseo Bot, copy it atomically into `~/.agents/skills`, and propagate symlinks to every other enabled platform automatically.
+- **Add once, sync everywhere:** Use **+ Add skill** in SKILLsly Settings to create a brand-new shared skill (`SKILL.md`) right inside Paseo and propagate it to every enabled platform immediately. Directory watchers also detect any new skill added to Pi, OpenCode, Antigravity, Codex, Claude Code, or a Paseo Bot, copy it atomically into `~/.agents/skills`, and propagate symlinks everywhere automatically.
+- **Remove from everywhere:** Click or tap the trash icon beside any skill's switch in SKILLsly Settings to confirm permanent removal from `~/.agents/skills`, every synced CLI & Bot directory, and platform disable overrides without watcher re-import.
 - **Per-session Paseo isolation (cooperates with MCPsly):** Paseo sessions run with per-session symlinked shadow directories under `$PASEO_HOME/plugin-data/skillsly/sessions/<agentId>/` (`PI_CODING_AGENT_DIR`, `CODEX_HOME`, `OPENCODE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, and `PASEO_AGY_GEMINI_DIR` / `--gemini-dir` for Antigravity), automatically cleaned up when sessions archive. Turning a skill off in one Paseo session hides it from that session even on providers that scan `~/.agents/skills` natively, while leaving standalone CLIs and other sessions untouched.
 
 ## Setup

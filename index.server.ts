@@ -8,7 +8,9 @@ import { loadSkillsCatalog } from "./server/skills";
 import { SkillslyStateStore } from "./server/state";
 import { SkillslySyncManager, type SyncRuntimeConfig } from "./server/sync";
 import {
+  createSkillRpc,
   DEFAULT_SKILLS_DIR,
+  deleteSkillRpc,
   getListingAssetsRpc,
   getSessionStateRpc,
   getSyncStatusRpc,
@@ -271,6 +273,16 @@ export default function contribute(server: PluginServerContext) {
   server.handle(reloadSessionRpc, async ({ agentId, force }, { paseo }) => {
     await applySessionReload(paseo, agentId, Boolean(force));
     return buildStatePayload({ agentId });
+  });
+
+  server.handle(createSkillRpc, async (input) => {
+    await syncManager.createSkill(input);
+    return buildStatePayload({});
+  });
+
+  server.handle(deleteSkillRpc, async ({ name }) => {
+    await syncManager.deleteSkillEverywhere(name);
+    return buildStatePayload({});
   });
 
   server.handle(getSyncStatusRpc, async () => {

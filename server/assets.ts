@@ -76,7 +76,7 @@ export async function getListingAssets(): Promise<ListingAssetsPayload> {
       iconUri: null,
       media: [],
       overview: "",
-      version: "1.1.0",
+      version: "1.2.0",
       description:
         "Single source of truth for shared agent skills across Paseo agents, Bots, and standalone CLIs (Pi, OpenCode, Antigravity, Codex, Claude Code), with bidirectional sync and per-session switches.",
     };
@@ -139,7 +139,7 @@ export async function getListingAssets(): Promise<ListingAssetsPayload> {
     iconUri,
     media,
     overview,
-    version: pkg.version ?? "1.1.0",
+    version: pkg.version ?? "1.2.0",
     description: manifest.description ?? pkg.description ?? "",
   };
   return cachedAssets;

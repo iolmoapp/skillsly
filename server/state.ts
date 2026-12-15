@@ -362,6 +362,50 @@ export class SkillslyStateStore {
     this.save();
   }
 
+  purgeSkill(name: string): void {
+    let changed = false;
+    if (name in this.data.defaults) {
+      delete this.data.defaults[name];
+      changed = true;
+    }
+    for (const map of Object.values(this.data.sessions)) {
+      if (name in map) {
+        delete map[name];
+        changed = true;
+      }
+    }
+    for (const map of this.draftOverrides.values()) {
+      delete map[name];
+    }
+    for (const map of this.appliedMaps.values()) {
+      delete map[name];
+    }
+    if (this.data.sync) {
+      const nextKnown = this.data.sync.knownSkills.filter((item) => item !== name);
+      if (nextKnown.length !== this.data.sync.knownSkills.length) {
+        this.data.sync.knownSkills = nextKnown;
+        changed = true;
+      }
+      for (const [platformId, list] of Object.entries(this.data.sync.exportedByPlatform)) {
+        const filtered = list.filter((item) => item !== name);
+        if (filtered.length !== list.length) {
+          this.data.sync.exportedByPlatform[platformId] = filtered;
+          changed = true;
+        }
+      }
+      for (const [platformId, list] of Object.entries(this.data.sync.disabledAppliedByPlatform)) {
+        const filtered = list.filter((item) => item !== name);
+        if (filtered.length !== list.length) {
+          this.data.sync.disabledAppliedByPlatform[platformId] = filtered;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      this.save();
+    }
+  }
+
   removeSession(agentId: string): void {
     let changed = false;
     if (this.data.sessions[agentId]) {
