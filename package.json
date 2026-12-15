@@ -4,6 +4,10 @@
   "private": true,
   "description": "Single source of truth for shared agent skills across Paseo agents, Bots, and standalone CLIs (Pi, OpenCode, Antigravity, Codex, Claude Code), with bidirectional sync and per-session switches.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iolmoapp/skillsly.git"
+  },
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",

@@ -35,6 +35,20 @@ One shared agent skills catalog, bidirectional CLI/Bot sync, and a per-session s
 - Paseo `>=0.20.3` (daemon & app)
 - Zero external runtime dependencies
 
+## Installation
+
+Install directly from GitHub:
+
+```bash
+paseo plugin add git:iolmoapp/skillsly
+```
+
+Or once approved in the Paseo plugin marketplace:
+
+```bash
+paseo plugin add iolmoapp/skillsly
+```
+
 ## License
 
 MIT
