@@ -1,0 +1,146 @@
+import { existsSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { paseoHomeDir } from "./runtime-bin";
+
+export interface ListingAssetsPayload {
+  iconUri: string | null;
+  media: Array<{ id: string; title: string; caption: string; uri: string }>;
+  overview: string;
+  version: string;
+  description: string;
+}
+
+let cachedAssets: ListingAssetsPayload | null = null;
+
+async function findPluginRoot(): Promise<string | null> {
+  const candidates: string[] = [process.cwd()];
+  try {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    candidates.push(here, path.resolve(here, ".."), path.resolve(here, "../.."));
+  } catch {
+    // Ignore when bundled without file URL.
+  }
+
+  const home = paseoHomeDir();
+  try {
+    const cfg = JSON.parse(await readFile(path.join(home, "config.json"), "utf8")) as {
+      plugins?: Record<string, { path?: string; directory?: string; source?: string }>;
+    };
+    const entry = cfg.plugins?.skillsly;
+    if (entry?.path) candidates.push(entry.path);
+    if (entry?.directory) candidates.push(entry.directory);
+    if (entry?.source && path.isAbsolute(entry.source)) candidates.push(entry.source);
+  } catch {
+    // Ignore config read failures.
+  }
+
+  const managedDir = path.join(home, "plugins", "skillsly");
+  if (existsSync(managedDir)) {
+    try {
+      const subdirs = await readdir(managedDir, { withFileTypes: true });
+      for (const sub of subdirs) {
+        if (!sub.isDirectory()) continue;
+        candidates.push(
+          path.join(managedDir, sub.name, "checkout"),
+          path.join(managedDir, sub.name, "node_modules", "skillsly"),
+          path.join(managedDir, sub.name),
+        );
+      }
+    } catch {
+      // Ignore unreadable managed dir.
+    }
+  }
+
+  for (const dir of candidates) {
+    if (existsSync(path.join(dir, "paseo-plugin.json")) && existsSync(path.join(dir, "assets"))) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+async function readPngDataUri(filePath: string): Promise<string | null> {
+  if (!existsSync(filePath)) return null;
+  const bytes = await readFile(filePath);
+  return `data:image/png;base64,${bytes.toString("base64")}`;
+}
+
+export async function getListingAssets(): Promise<ListingAssetsPayload> {
+  if (cachedAssets) return cachedAssets;
+
+  const root = await findPluginRoot();
+  if (!root) {
+    return {
+      iconUri: null,
+      media: [],
+      overview: "",
+      version: "1.0.0",
+      description:
+        "Single source of truth for shared agent skills across Paseo agents, Bots, and standalone CLIs (Pi, OpenCode, Antigravity, Codex, Claude Code), with bidirectional sync and per-session switches.",
+    };
+  }
+
+  const [iconUri, heroUri, cliSyncUri, popoverUri, providersUri, overview, manifestRaw, pkgRaw] =
+    await Promise.all([
+      readPngDataUri(path.join(root, "assets", "icon.png")),
+      readPngDataUri(path.join(root, "assets", "hero.png")),
+      readPngDataUri(path.join(root, "assets", "cli-sync.png")),
+      readPngDataUri(path.join(root, "assets", "popover.png")),
+      readPngDataUri(path.join(root, "assets", "providers.png")),
+      readFile(path.join(root, "OVERVIEW.md"), "utf8").catch(() => ""),
+      readFile(path.join(root, "paseo-plugin.json"), "utf8").catch(() => "{}"),
+      readFile(path.join(root, "package.json"), "utf8").catch(() => "{}"),
+    ]);
+
+  const manifest = JSON.parse(manifestRaw) as { description?: string };
+  const pkg = JSON.parse(pkgRaw) as { version?: string; description?: string };
+
+  const media: ListingAssetsPayload["media"] = [];
+  if (heroUri) {
+    media.push({
+      id: "hero",
+      title: "Per-Session Pill",
+      caption:
+        "Toggle any skill right above the composer for this session only — new sessions, Bots, and standalone CLIs stay clean from General Settings defaults.",
+      uri: heroUri,
+    });
+  }
+  if (cliSyncUri) {
+    media.push({
+      id: "cli-sync",
+      title: "CLI & Bot Sync",
+      caption:
+        "Keep Pi, OpenCode, Antigravity, Codex, Claude Code CLIs, and Paseo Bots in bidirectional skill sync while shadow dirs isolate per-session Paseo switches.",
+      uri: cliSyncUri,
+    });
+  }
+  if (popoverUri) {
+    media.push({
+      id: "popover",
+      title: "Desktop, Web & Mobile",
+      caption:
+        "Anchored popover on desktop and web, native bottom sheet on iOS and Android, with instant search and batch switches.",
+      uri: popoverUri,
+    });
+  }
+  if (providersUri) {
+    media.push({
+      id: "providers",
+      title: "Every Agent & CLI",
+      caption:
+        "One shared ~/.agents/skills vault feeds Paseo sessions, Bots, and standalone CLIs across Antigravity, Pi, OpenCode, Codex, and Claude Code.",
+      uri: providersUri,
+    });
+  }
+
+  cachedAssets = {
+    iconUri,
+    media,
+    overview,
+    version: pkg.version ?? "1.0.0",
+    description: manifest.description ?? pkg.description ?? "",
+  };
+  return cachedAssets;
+}
