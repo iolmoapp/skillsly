@@ -30,6 +30,7 @@ import {
   setSkillsRpc,
   stateChangesSub,
 } from "../shared/contracts";
+import { SKILLSLY_SCREEN_ID } from "./sidebar-item";
 import {
   type PillStyleHints,
   resolveDraftTheme,
@@ -638,7 +639,7 @@ function DraftSkillslyModal({
               accessibilityLabel="Open SKILLsly settings"
               onPress={() => {
                 onClose();
-                client.openSettings("skillsly");
+                client.openScreen({ screenId: SKILLSLY_SCREEN_ID });
               }}
               hitSlop={6}
             >

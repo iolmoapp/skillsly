@@ -9,7 +9,7 @@ Click or tap the **SKILLsly** pill above the composer on Desktop, Web, iOS, or A
 - Changes in the **SKILLsly** pill apply only to the current session (never overwriting your general defaults or standalone CLI skills).
 - In a new draft conversation, your switches apply once when your first message creates that session.
 - In an active session, changes apply immediately when idle (batch-debounced so flipping several switches triggers one clean reload). If a turn is running, SKILLsly waits and applies automatically as soon as the turn finishes, or immediately if you tap **Apply now**.
-- Future sessions, Paseo Bots, and standalone terminal CLIs inherit the general defaults configured in **Settings → Plugins → SKILLsly** (also reachable directly via the **Settings** button inside the **SKILLsly** pill).
+- Future sessions, Paseo Bots, and standalone terminal CLIs inherit the general defaults configured from the top-left **SKILLsly** sidebar item (available across Desktop, Web, iOS, and Android; toggleable under **Settings → Sidebar**), **Settings → Plugins → SKILLsly**, or the **Settings** button inside the **SKILLsly** pill.
 - On Desktop and Web the pill opens an anchored popover; on iOS and Android it opens a native bottom sheet. Live changes sync across connected devices automatically.
 - Use `/skillsly [on|off|toggle <name> | all on|off | reload]` or the **SKILLsly: Manage shared skills** Command Center action for keyboard control.
 
@@ -32,8 +32,8 @@ When **Bidirectional sync across terminal CLIs & Bots** is enabled in **Settings
 
 Requires Paseo 0.20.3 or later on both daemon and app, and works on macOS, Linux, Windows, Web, iOS, and Android.
 
-1. Place skill directories containing `SKILL.md` in `~/.agents/skills` (or let SKILLsly import existing skills automatically from your installed CLIs or Paseo Bots), or set a custom folder path in **Settings → Plugins → SKILLsly** (or via `SKILLSLY_DIR`).
-2. Configure default skills and per-platform sync toggles in **Settings → Plugins → SKILLsly**.
+1. Place skill directories containing `SKILL.md` in `~/.agents/skills` (or let SKILLsly import existing skills automatically from your installed CLIs or Paseo Bots), or set a custom folder path from the **SKILLsly** sidebar screen or **Settings → Plugins → SKILLsly** (or via `SKILLSLY_DIR`).
+2. Configure default skills and per-platform sync toggles from the **SKILLsly** sidebar screen or **Settings → Plugins → SKILLsly**.
 3. Override any skill per Paseo session from the **SKILLsly** composer pill — standalone terminal CLIs continue using your General Settings defaults.
 
 ## Data, permissions, and limits

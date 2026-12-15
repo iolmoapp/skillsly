@@ -1,5 +1,4 @@
 import {
-  type PluginClientContext,
   type PluginComposerPillItemProps,
   type PluginComposerPillPopoverProps,
   useRpc,
@@ -16,15 +15,17 @@ import {
   setSkillsRpc,
   stateChangesSub,
 } from "../shared/contracts";
+import { SKILLSLY_SCREEN_ID } from "./sidebar-item";
 import { setCachedTheme } from "./theme-store";
 import { ToggleSwitch } from "./toggle-switch";
 
-function createSkillslyPopover(client: PluginClientContext, fallbackAgentId: string) {
+function createSkillslyPopover(fallbackAgentId: string) {
   return function SkillslyPopover({
     agentId: popoverAgentId,
     theme,
     layout,
     close,
+    openScreen,
   }: PluginComposerPillPopoverProps) {
     const agentId = popoverAgentId || fallbackAgentId;
     const queryClient = useQueryClient();
@@ -589,7 +590,7 @@ function createSkillslyPopover(client: PluginClientContext, fallbackAgentId: str
             accessibilityLabel="Open SKILLsly settings"
             onPress={() => {
               close();
-              client.openSettings("skillsly");
+              openScreen({ screenId: SKILLSLY_SCREEN_ID });
             }}
             hitSlop={6}
           >
@@ -601,19 +602,17 @@ function createSkillslyPopover(client: PluginClientContext, fallbackAgentId: str
   };
 }
 
-export function createSkillslyPill(client: PluginClientContext) {
-  return function SkillslyPill({ agentId, theme, openPopover }: PluginComposerPillItemProps) {
-    useEffect(() => {
-      setCachedTheme(theme);
-    }, [theme]);
-    const Popover = useMemo(() => createSkillslyPopover(client, agentId), [agentId]);
-    return (
-      <ComposerPill
-        icon="Sparkles"
-        label="SKILLsly"
-        title="Enable or disable skills for this session"
-        onPress={() => openPopover(Popover)}
-      />
-    );
-  };
+export function SkillslyPill({ agentId, theme, openPopover }: PluginComposerPillItemProps) {
+  useEffect(() => {
+    setCachedTheme(theme);
+  }, [theme]);
+  const Popover = useMemo(() => createSkillslyPopover(agentId), [agentId]);
+  return (
+    <ComposerPill
+      icon="Sparkles"
+      label="SKILLsly"
+      title="Enable or disable skills for this session"
+      onPress={() => openPopover(Popover)}
+    />
+  );
 }

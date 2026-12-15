@@ -1,7 +1,12 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { installDraftComposerPill, setSkillslyIconUri } from "./client/draft-pill";
 import { SkillslySettingsScreen } from "./client/settings-screen";
-import { createSkillslyPill } from "./client/skillsly-pill";
+import {
+  SKILLSLY_SCREEN_ID,
+  SkillslyFullScreen,
+  SkillslySidebarItem,
+} from "./client/sidebar-item";
+import { SkillslyPill } from "./client/skillsly-pill";
 import {
   getListingAssetsRpc,
   getSessionStateRpc,
@@ -40,13 +45,29 @@ export default function contribute(client: PluginClientContext) {
     client.addComposerPillItem({
       id: "skillsly-pill",
       title: "SKILLsly",
-      Component: createSkillslyPill(client),
+      Component: SkillslyPill,
+    }),
+  );
+
+  cleanups.push(
+    client.addScreen({
+      id: SKILLSLY_SCREEN_ID,
+      title: "SKILLsly",
+      Component: SkillslyFullScreen,
+    }),
+  );
+
+  cleanups.push(
+    client.addSidebarHeaderItem({
+      id: SKILLSLY_SCREEN_ID,
+      title: "SKILLsly",
+      Component: SkillslySidebarItem,
     }),
   );
 
   cleanups.push(
     client.addSettingsScreen({
-      id: "skillsly",
+      id: SKILLSLY_SCREEN_ID,
       title: "SKILLsly",
       icon: "Sparkles",
       Component: SkillslySettingsScreen,
@@ -60,8 +81,8 @@ export default function contribute(client: PluginClientContext) {
       icon: "Sparkles",
       keywords: ["skill", "skills", "skillsly", "prompts", "toggle"],
       context: "global",
-      onSelect({ openSettings }) {
-        openSettings("skillsly");
+      onSelect({ openScreen }) {
+        openScreen({ screenId: SKILLSLY_SCREEN_ID });
       },
     }),
   );
@@ -72,10 +93,10 @@ export default function contribute(client: PluginClientContext) {
       description: "Enable, disable, or reload skills for this session",
       argumentHint: "[on|off|toggle <name> | all on|off | reload]",
       context: "agent",
-      async onSubmit({ args, agent, rpc, openSettings }) {
+      async onSubmit({ args, agent, rpc, openScreen }) {
         const trimmed = args.trim();
         if (!trimmed) {
-          openSettings("skillsly");
+          openScreen({ screenId: SKILLSLY_SCREEN_ID });
           return;
         }
 
