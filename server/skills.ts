@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -319,6 +321,96 @@ export function deleteSkillFromVault(
   }
   rmSync(targetDir, { recursive: true, force: true });
   return { skillsDir, removedDir: targetDir, removedSkillFile };
+}
+
+const SKILL_COPY_MARKER = ".skillsly-copy.json";
+
+/** Content fingerprint (paths, sizes, mtimes) of a skill dir, following symlinks. */
+export function skillDirFingerprint(dir: string): string {
+  const hash = createHash("sha1");
+  const walk = (abs: string, rel: string, depth: number): void => {
+    if (depth > 12) return;
+    let entries: string[];
+    try {
+      entries = readdirSync(abs).sort();
+    } catch {
+      return;
+    }
+    for (const name of entries) {
+      if (name === SKILL_COPY_MARKER) continue;
+      const full = path.join(abs, name);
+      let st;
+      try {
+        st = statSync(full);
+      } catch {
+        continue;
+      }
+      const relPath = rel ? `${rel}/${name}` : name;
+      if (st.isDirectory()) {
+        hash.update(`d:${relPath}\n`);
+        walk(full, relPath, depth + 1);
+      } else {
+        hash.update(`f:${relPath}:${st.size}:${Math.floor(st.mtimeMs)}\n`);
+      }
+    }
+  };
+  walk(dir, "", 0);
+  return hash.digest("hex");
+}
+
+/** True when destPath is a real-directory copy that SKILLsly materialized. */
+export function isSkillslyCopy(destPath: string): boolean {
+  try {
+    return !lstatSync(destPath).isSymbolicLink() && existsSync(path.join(destPath, SKILL_COPY_MARKER));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Places a real, self-contained copy of a skill at destPath (replacing any symlink or stale copy).
+ * Harnesses resolve symlinks before permission checks, so links into protected dirs like ~/.agents get denied.
+ * Returns true when the destination was (re)written.
+ */
+export function materializeSkillCopy(
+  sourceDir: string,
+  destPath: string,
+  beforeWrite?: () => void,
+): boolean {
+  const source = path.resolve(sourceDir);
+  const fingerprint = skillDirFingerprint(source);
+  try {
+    const st = lstatSync(destPath);
+    if (!st.isSymbolicLink() && st.isDirectory()) {
+      const marker = JSON.parse(readFileSync(path.join(destPath, SKILL_COPY_MARKER), "utf8")) as {
+        source?: string;
+        fingerprint?: string;
+      };
+      if (marker.source === source && marker.fingerprint === fingerprint) return false;
+    }
+  } catch {
+    // Missing, unmarked, or unreadable destination; (re)copy below.
+  }
+
+  const parent = path.dirname(destPath);
+  beforeWrite?.();
+  mkdirSync(parent, { recursive: true, mode: 0o755 });
+  const tmpDir = path.join(parent, `.skillsly-copy-${path.basename(destPath)}-${process.pid}`);
+  try {
+    rmSync(tmpDir, { recursive: true, force: true });
+    cpSync(source, tmpDir, { recursive: true, dereference: true });
+    writeFileSync(
+      path.join(tmpDir, SKILL_COPY_MARKER),
+      `${JSON.stringify({ source, fingerprint })}\n`,
+      { encoding: "utf8", mode: 0o644 },
+    );
+    rmSync(destPath, { recursive: true, force: true });
+    renameSync(tmpDir, destPath);
+    return true;
+  } catch (err) {
+    rmSync(tmpDir, { recursive: true, force: true });
+    throw err;
+  }
 }
 
 /**

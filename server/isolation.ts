@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { PluginLaunchWrap, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { ensureRuntimeBinaries, paseoHomeDir, skillslyDataDir } from "./runtime-bin";
-import type { ParsedSkill } from "./skills";
+import { materializeSkillCopy, type ParsedSkill } from "./skills";
 import { replaceSkillslyCodexBlock } from "./toml";
 
 export interface SessionIsolationPatch {
@@ -131,37 +131,38 @@ function syncSkillLinksDir(
   }
   mkdirSync(skillsDir, { recursive: true, mode: 0o700 });
 
-  const desired = new Map<string, string>();
-  if (preserveEntries) {
-    for (const [k, v] of preserveEntries) desired.set(k, v);
-  }
+  // Preserved entries stay symlinks (harness-owned dirs); skills become real copies.
+  const desired = new Map<string, string>(preserveEntries ?? []);
+  const copies = new Map<string, string>();
   for (const skill of enabledSkills) {
-    desired.set(skill.name, skill.dirPath);
+    desired.delete(skill.name);
+    copies.set(skill.name, skill.dirPath);
   }
 
   try {
     for (const existing of readdirSync(skillsDir)) {
       const fullPath = path.join(skillsDir, existing);
+      if (copies.has(existing)) continue;
       const expected = desired.get(existing);
-      if (!expected) {
-        try {
-          rmSync(fullPath, { recursive: true, force: true });
-        } catch {
-          // Ignore.
-        }
-        continue;
-      }
       try {
-        const st = lstatSync(fullPath);
-        if (!st.isSymbolicLink() || readlinkSync(fullPath) !== expected) {
-          rmSync(fullPath, { recursive: true, force: true });
+        if (expected && lstatSync(fullPath).isSymbolicLink() && readlinkSync(fullPath) === expected) {
+          continue;
         }
+        rmSync(fullPath, { recursive: true, force: true });
       } catch {
         // Ignore.
       }
     }
   } catch {
     // Ignore.
+  }
+
+  for (const [name, source] of copies) {
+    try {
+      materializeSkillCopy(source, path.join(skillsDir, name));
+    } catch (err) {
+      console.warn(`[skillsly] Failed to copy skill "${name}" into ${skillsDir}:`, err);
+    }
   }
 
   for (const [name, target] of desired) {

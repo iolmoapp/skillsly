@@ -9,7 +9,6 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  symlinkSync,
   watch,
   writeFileSync,
 } from "node:fs";
@@ -27,7 +26,9 @@ import {
   createSkillInVault,
   deleteSkillFromVault,
   importSkillDirIntoVault,
+  isSkillslyCopy,
   loadSkillsCatalog,
+  materializeSkillCopy,
   type ParsedSkill,
   readJsonSafe,
   resolveSkillsDir,
@@ -626,9 +627,15 @@ export class SkillslySyncManager {
 
         const pointsIntoCanonical =
           st.isSymbolicLink() && isSameOrInside(safeRealpath(fullPath), realCanonicalDir);
+        const managedCopy = isSkillslyCopy(fullPath);
 
         if (!wanted) {
-          if (pointsIntoCanonical || allCanonicalNames.has(entry) || previouslyExported.has(entry)) {
+          if (
+            pointsIntoCanonical ||
+            managedCopy ||
+            allCanonicalNames.has(entry) ||
+            previouslyExported.has(entry)
+          ) {
             if (!mutated) {
               this.markSelfWrite(targetDir);
               mutated = true;
@@ -638,19 +645,14 @@ export class SkillslySyncManager {
           continue;
         }
 
-        // If already a symlink pointing directly to canonical dir, leave untouched.
+        // Symlinks (legacy fan-out) are replaced by real copies in Step B.
         if (st.isSymbolicLink()) {
-          try {
-            if (readlinkSync(fullPath) === wanted.dirPath) continue;
-          } catch {
-            // Recreate below.
-          }
           if (!mutated) {
             this.markSelfWrite(targetDir);
             mutated = true;
           }
           rmSync(fullPath, { recursive: true, force: true });
-        } else if (st.isDirectory()) {
+        } else if (st.isDirectory() && !managedCopy) {
           // Only replace a duplicated real directory once canonical copy is verified intact.
           if (
             existsSync(path.join(wanted.dirPath, "SKILL.md")) &&
@@ -668,23 +670,24 @@ export class SkillslySyncManager {
       // Ignore transient readdir error.
     }
 
-    // Step B: Ensure every enabled skill has a clean symlink in targetDir.
+    // Step B: Ensure every enabled skill has an up-to-date real copy in targetDir.
+    // Copies, not symlinks: harnesses resolve links and deny reads in protected dirs like ~/.agents.
     for (const skill of enabledSkills) {
-      const linkPath = path.join(targetDir, skill.name);
+      const destPath = path.join(targetDir, skill.name);
       try {
-        lstatSync(linkPath);
-        continue;
+        if (lstatSync(destPath).isDirectory() && !isSkillslyCopy(destPath)) continue; // User-owned dir.
       } catch {
-        // Missing symlink; create below.
-      }
-      if (!mutated) {
-        this.markSelfWrite(targetDir);
-        mutated = true;
+        // Missing; copy below.
       }
       try {
-        symlinkSync(skill.dirPath, linkPath);
-      } catch {
-        // Ignore race.
+        materializeSkillCopy(skill.dirPath, destPath, () => {
+          if (!mutated) {
+            this.markSelfWrite(targetDir);
+            mutated = true;
+          }
+        });
+      } catch (err) {
+        console.warn(`[skillsly] Failed to copy skill "${skill.name}" into ${targetDir}:`, err);
       }
     }
 
@@ -858,7 +861,8 @@ export class SkillslySyncManager {
 
     for (const dir of dirsToWatch) {
       try {
-        const watcher = watch(dir, { persistent: false }, (_eventType, filename) => {
+        // Canonical watch is recursive so edits inside a skill refresh the fanned-out copies.
+        const watcher = watch(dir, { persistent: false, recursive: dir === canonicalDir }, (_eventType, filename) => {
           const name = typeof filename === "string" ? filename : "";
           if (name.startsWith(".skillsly-") || name === ".DS_Store") return;
           if (this.isSelfWrite(dir) || (name && this.isSelfWrite(path.join(dir, name)))) return;
