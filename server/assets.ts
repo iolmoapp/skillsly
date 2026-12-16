@@ -76,23 +76,33 @@ export async function getListingAssets(): Promise<ListingAssetsPayload> {
       iconUri: null,
       media: [],
       overview: "",
-      version: "1.2.0",
+      version: "1.2.1",
       description:
-        "Single source of truth for shared agent skills across Paseo agents, Bots, and standalone CLIs (Pi, OpenCode, Antigravity, Codex, Claude Code), with bidirectional sync and per-session switches.",
+        "Single source of truth for shared agent skills across Paseo agents, Bots, and standalone CLIs (Pi, OpenCode, Antigravity, Codex, Claude Code) — create, toggle, sync, and delete skills everywhere.",
     };
   }
 
-  const [iconUri, heroUri, cliSyncUri, popoverUri, providersUri, overview, manifestRaw, pkgRaw] =
-    await Promise.all([
-      readPngDataUri(path.join(root, "assets", "icon.png")),
-      readPngDataUri(path.join(root, "assets", "hero.png")),
-      readPngDataUri(path.join(root, "assets", "cli-sync.png")),
-      readPngDataUri(path.join(root, "assets", "popover.png")),
-      readPngDataUri(path.join(root, "assets", "providers.png")),
-      readFile(path.join(root, "OVERVIEW.md"), "utf8").catch(() => ""),
-      readFile(path.join(root, "paseo-plugin.json"), "utf8").catch(() => "{}"),
-      readFile(path.join(root, "package.json"), "utf8").catch(() => "{}"),
-    ]);
+  const [
+    iconUri,
+    heroUri,
+    manageUri,
+    cliSyncUri,
+    popoverUri,
+    providersUri,
+    overview,
+    manifestRaw,
+    pkgRaw,
+  ] = await Promise.all([
+    readPngDataUri(path.join(root, "assets", "icon.png")),
+    readPngDataUri(path.join(root, "assets", "hero.png")),
+    readPngDataUri(path.join(root, "assets", "manage.png")),
+    readPngDataUri(path.join(root, "assets", "cli-sync.png")),
+    readPngDataUri(path.join(root, "assets", "popover.png")),
+    readPngDataUri(path.join(root, "assets", "providers.png")),
+    readFile(path.join(root, "OVERVIEW.md"), "utf8").catch(() => ""),
+    readFile(path.join(root, "paseo-plugin.json"), "utf8").catch(() => "{}"),
+    readFile(path.join(root, "package.json"), "utf8").catch(() => "{}"),
+  ]);
 
   const manifest = JSON.parse(manifestRaw) as { description?: string };
   const pkg = JSON.parse(pkgRaw) as { version?: string; description?: string };
@@ -105,6 +115,15 @@ export async function getListingAssets(): Promise<ListingAssetsPayload> {
       caption:
         "Toggle any skill right above the composer for this session only — new sessions, Bots, and standalone CLIs stay clean from General Settings defaults.",
       uri: heroUri,
+    });
+  }
+  if (manageUri) {
+    media.push({
+      id: "manage",
+      title: "Add & Delete",
+      caption:
+        "Open SKILLsly from the top-left sidebar to create brand-new shared skills (+ Add skill) or permanently delete any skill from every synced CLI & Bot with confirmation.",
+      uri: manageUri,
     });
   }
   if (cliSyncUri) {
@@ -139,7 +158,7 @@ export async function getListingAssets(): Promise<ListingAssetsPayload> {
     iconUri,
     media,
     overview,
-    version: pkg.version ?? "1.2.0",
+    version: pkg.version ?? "1.2.1",
     description: manifest.description ?? pkg.description ?? "",
   };
   return cachedAssets;

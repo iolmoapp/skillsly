@@ -1,4 +1,4 @@
-SKILLsly gives every Paseo agent, subagent, Bot, and standalone terminal CLI one shared agent skills catalog — with bidirectional synchronization across platforms and a per-session switch menu right above the Paseo composer.
+SKILLsly gives every Paseo agent, subagent, Bot, and standalone terminal CLI one shared agent skills catalog — letting you create brand-new shared skills, toggle them per session, sync bidirectionally across platforms, and permanently delete skills everywhere with confirmation right from Paseo's top-left sidebar or Settings.
 
 Maintain your skills once in `~/.agents/skills` (or add a skill on any CLI or Paseo Bot) and keep Antigravity, Pi, OpenCode, Codex, Claude Code, and Paseo Bots synchronized automatically.
 

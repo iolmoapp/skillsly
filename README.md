@@ -1,6 +1,6 @@
 # SKILLsly
 
-One shared agent skills catalog, bidirectional CLI/Bot sync, and a per-session switch pill for every [Paseo](https://paseo.sh) agent, subagent, Bot, and standalone terminal CLI — across Desktop, Web, iOS, and Android.
+One shared agent skills catalog to create, toggle, sync, and delete skills everywhere — with bidirectional CLI/Bot sync, a top-left sidebar screen, and a per-session switch pill for every [Paseo](https://paseo.sh) agent, subagent, Bot, and standalone terminal CLI across Desktop, Web, iOS, and Android.
 
 ![SKILLsly Hero](assets/hero.png)
 
@@ -14,6 +14,8 @@ One shared agent skills catalog, bidirectional CLI/Bot sync, and a per-session s
 - **Create & delete everywhere from Settings:** Add a brand-new shared `SKILL.md` directly from the SKILLsly screen (`+ Add skill`) to fan it out across every synced CLI and Bot automatically, or click the trash button beside any skill's toggle to permanently remove it from `~/.agents/skills` and every synced platform with confirmation.
 - **Top-left sidebar shortcut & full screen:** Opens SKILLsly straight from the top-left sidebar header on Desktop, Web, iOS, and Android (toggleable under **Settings → Sidebar**), while also staying available in **Settings → Plugins → SKILLsly**.
 - **Slash command & Command Center:** Run `/skillsly [on|off|toggle <name> | all on|off | reload]` or open **SKILLsly: Manage shared skills** from `Cmd+K` / `Ctrl+K`.
+
+![Create and Delete Shared Skills Everywhere](assets/manage.png)
 
 ![Terminal CLI Parity and Bidirectional Skill Sync](assets/cli-sync.png)
 
