@@ -549,11 +549,10 @@ function createSkillslyPopover(fallbackAgentId: string) {
                   onPress={() => toggleOne(skill.name, !skill.enabled)}
                   style={({ pressed }) => [
                     styles.row,
-                    !skill.enabled ? styles.rowOff : null,
-                    { opacity: pressed ? 0.85 : !skill.enabled ? 0.72 : 1 },
+                    { opacity: pressed ? 0.85 : 1 },
                   ]}
                 >
-                  <View style={styles.rowInfo}>
+                  <View style={[styles.rowInfo, !skill.enabled ? styles.rowOff : null]}>
                     <View style={styles.rowTop}>
                       <Text numberOfLines={1} style={styles.skillName}>
                         {skill.name}

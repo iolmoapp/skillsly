@@ -563,10 +563,17 @@ function DraftSkillslyModal({
                       borderWidth: 1,
                       borderColor: colors.border,
                       backgroundColor: colors.surface1,
-                      opacity: pressed ? 0.85 : !skill.enabled ? 0.72 : 1,
+                      opacity: pressed ? 0.85 : 1,
                     })}
                   >
-                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <View
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        gap: 2,
+                        opacity: !skill.enabled ? 0.72 : 1,
+                      }}
+                    >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                         <Text
                           numberOfLines={1}
