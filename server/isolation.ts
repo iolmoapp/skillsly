@@ -118,6 +118,7 @@ function syncShadowLinks(
 function syncSkillLinksDir(
   skillsDir: string,
   enabledSkills: readonly ParsedSkill[],
+  mode: "symlink" | "copy",
   preserveEntries?: Map<string, string>,
 ): void {
   if (existsSync(skillsDir)) {
@@ -131,12 +132,16 @@ function syncSkillLinksDir(
   }
   mkdirSync(skillsDir, { recursive: true, mode: 0o700 });
 
-  // Preserved entries stay symlinks (harness-owned dirs); skills become real copies.
+  // Preserved entries stay symlinks; skills use symlinks (realpath-deduplicated) or copies (Antigravity).
   const desired = new Map<string, string>(preserveEntries ?? []);
   const copies = new Map<string, string>();
   for (const skill of enabledSkills) {
-    desired.delete(skill.name);
-    copies.set(skill.name, skill.dirPath);
+    if (mode === "copy") {
+      desired.delete(skill.name);
+      copies.set(skill.name, skill.dirPath);
+    } else {
+      desired.set(skill.name, skill.dirPath);
+    }
   }
 
   try {
@@ -165,6 +170,7 @@ function syncSkillLinksDir(
     }
   }
 
+  const linkType = process.platform === "win32" ? "junction" : undefined;
   for (const [name, target] of desired) {
     const linkPath = path.join(skillsDir, name);
     try {
@@ -174,7 +180,7 @@ function syncSkillLinksDir(
       // Missing link; create below.
     }
     try {
-      symlinkSync(target, linkPath);
+      symlinkSync(target, linkPath, linkType);
     } catch {
       // Best-effort symlink.
     }
@@ -216,7 +222,7 @@ function preparePiShadow(
   if (isSameOrInside(sourceDir, shadowDir)) return {};
 
   syncShadowLinks(sourceDir, shadowDir, new Set(["skills", "settings.json"]));
-  syncSkillLinksDir(path.join(shadowDir, "skills"), enabledSkills);
+  syncSkillLinksDir(path.join(shadowDir, "skills"), enabledSkills, "symlink");
 
   let settingsDoc: Record<string, unknown> = {};
   const srcSettings = path.join(sourceDir, "settings.json");
@@ -286,7 +292,7 @@ function prepareCodexShadow(
   if (existsSync(systemSkillsDir)) {
     preserve.set(".system", systemSkillsDir);
   }
-  syncSkillLinksDir(path.join(shadowDir, "skills"), enabledSkills, preserve);
+  syncSkillLinksDir(path.join(shadowDir, "skills"), enabledSkills, "symlink", preserve);
 
   const srcToml = path.join(sourceDir, "config.toml");
   const baseToml = existsSync(srcToml) ? readFileSync(srcToml, "utf8") : "";
@@ -318,7 +324,7 @@ function prepareOpenCodeShadow(
   if (isSameOrInside(sourceDir, shadowDir)) return {};
 
   syncShadowLinks(sourceDir, shadowDir, new Set(["skills", "opencode.json", "opencode.jsonc"]));
-  syncSkillLinksDir(path.join(shadowDir, "skills"), enabledSkills);
+  syncSkillLinksDir(path.join(shadowDir, "skills"), enabledSkills, "symlink");
 
   let shadowDoc: Record<string, unknown> = {};
   const srcConfig = path.join(sourceDir, "opencode.json");
@@ -369,7 +375,7 @@ function prepareClaudeShadow(
   if (isSameOrInside(sourceDir, shadowDir)) return {};
 
   syncShadowLinks(sourceDir, shadowDir, new Set(["skills", "settings.json"]));
-  syncSkillLinksDir(path.join(shadowDir, "skills"), enabledSkills);
+  syncSkillLinksDir(path.join(shadowDir, "skills"), enabledSkills, "symlink");
 
   let settingsDoc: Record<string, unknown> = {};
   const srcSettings = path.join(sourceDir, "settings.json");
@@ -495,7 +501,7 @@ function prepareAntigravityShadow(
     }
   }
 
-  syncSkillLinksDir(path.join(shadowConfig, "skills"), enabledSkills);
+  syncSkillLinksDir(path.join(shadowConfig, "skills"), enabledSkills, "copy");
 
   // Always pass PASEO_AGY_GEMINI_DIR so cooperative wrappers (MCPsly or SKILLsly) honor our per-session dir.
   const envPatch: Record<string, string> = { PASEO_AGY_GEMINI_DIR: shadowGemini };

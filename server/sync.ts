@@ -9,6 +9,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   watch,
   writeFileSync,
 } from "node:fs";
@@ -41,6 +42,14 @@ export interface SyncRuntimeConfig {
   skillsDir: string;
   syncCliConfigs: boolean;
   disabledSyncPlatforms: string[];
+}
+
+type MaterializationMode = "symlink" | "copy";
+
+// CLIs that also scan ~/.agents/skills deduplicate via realpath, so copies cause collisions;
+// Antigravity and Paseo Bots need real copies to avoid Antigravity's ~/.agents path boundary.
+function platformMaterializationMode(id: SyncPlatformId): MaterializationMode {
+  return id === "antigravity" || id === "paseo-bots" ? "copy" : "symlink";
 }
 
 const SELF_WRITE_SUPPRESS_MS = 1_800;
@@ -315,7 +324,7 @@ export class SkillslySyncManager {
     }
     this.lastImportedCount = importedCount;
 
-    // Step 3: Fan out General Settings enabled skills as symlinks + apply disabled overrides.
+    // Step 3: Fan out General Settings enabled skills (symlinks or copies per harness) + apply disabled overrides.
     const enabledSkills = loaded.skills.filter((s) => this.store.resolveDefault(s));
     const disabledSkills = loaded.skills.filter((s) => !this.store.resolveDefault(s));
     const allCanonicalNames = new Set(loaded.skills.map((s) => s.name));
@@ -328,6 +337,7 @@ export class SkillslySyncManager {
       this.platformErrors.delete(id);
       if (!enabledPlatforms.has(id) || !detectPlatformInstalled(id)) continue;
       const meta = platformMeta(id);
+      const mode = platformMaterializationMode(id);
       const prevExported = new Set(ledger.exportedByPlatform[id] ?? []);
       const prevDisabled = new Set(ledger.disabledAppliedByPlatform[id] ?? []);
 
@@ -341,6 +351,7 @@ export class SkillslySyncManager {
             allCanonicalNames,
             prevExported,
             realCanonicalDir,
+            mode,
           );
         }
 
@@ -607,6 +618,7 @@ export class SkillslySyncManager {
     allCanonicalNames: ReadonlySet<string>,
     previouslyExported: ReadonlySet<string>,
     realCanonicalDir: string,
+    mode: MaterializationMode,
   ): number {
     mkdirSync(targetDir, { recursive: true, mode: 0o755 });
     const enabledByName = new Map(enabledSkills.map((s) => [s.name, s]));
@@ -645,7 +657,41 @@ export class SkillslySyncManager {
           continue;
         }
 
-        // Symlinks (legacy fan-out) are replaced by real copies in Step B.
+        if (mode === "symlink") {
+          if (st.isSymbolicLink()) {
+            try {
+              if (
+                readlinkSync(fullPath) === wanted.dirPath ||
+                safeRealpath(fullPath) === safeRealpath(wanted.dirPath)
+              ) {
+                continue;
+              }
+            } catch {
+              // Broken symlink; recreate in Step B.
+            }
+            if (!mutated) {
+              this.markSelfWrite(targetDir);
+              mutated = true;
+            }
+            rmSync(fullPath, { recursive: true, force: true });
+          } else if (st.isDirectory()) {
+            // Migrate SKILLsly copies or duplicated real directories into realpath-deduplicated symlinks.
+            if (
+              managedCopy ||
+              (existsSync(path.join(wanted.dirPath, "SKILL.md")) &&
+                safeRealpath(fullPath) !== safeRealpath(wanted.dirPath))
+            ) {
+              if (!mutated) {
+                this.markSelfWrite(targetDir);
+                mutated = true;
+              }
+              rmSync(fullPath, { recursive: true, force: true });
+            }
+          }
+          continue;
+        }
+
+        // Copy mode: replace legacy symlinks or duplicated real directories with self-contained copies.
         if (st.isSymbolicLink()) {
           if (!mutated) {
             this.markSelfWrite(targetDir);
@@ -653,7 +699,6 @@ export class SkillslySyncManager {
           }
           rmSync(fullPath, { recursive: true, force: true });
         } else if (st.isDirectory() && !managedCopy) {
-          // Only replace a duplicated real directory once canonical copy is verified intact.
           if (
             existsSync(path.join(wanted.dirPath, "SKILL.md")) &&
             safeRealpath(fullPath) !== safeRealpath(wanted.dirPath)
@@ -670,8 +715,30 @@ export class SkillslySyncManager {
       // Ignore transient readdir error.
     }
 
-    // Step B: Ensure every enabled skill has an up-to-date real copy in targetDir.
-    // Copies, not symlinks: harnesses resolve links and deny reads in protected dirs like ~/.agents.
+    // Step B: Materialize every enabled skill using the platform's chosen mode.
+    if (mode === "symlink") {
+      const linkType = process.platform === "win32" ? "junction" : undefined;
+      for (const skill of enabledSkills) {
+        const linkPath = path.join(targetDir, skill.name);
+        try {
+          lstatSync(linkPath);
+          continue;
+        } catch {
+          // Missing symlink; create below.
+        }
+        if (!mutated) {
+          this.markSelfWrite(targetDir);
+          mutated = true;
+        }
+        try {
+          symlinkSync(skill.dirPath, linkPath, linkType);
+        } catch (err) {
+          console.warn(`[skillsly] Failed to link skill "${skill.name}" into ${targetDir}:`, err);
+        }
+      }
+      return enabledSkills.length;
+    }
+
     for (const skill of enabledSkills) {
       const destPath = path.join(targetDir, skill.name);
       try {

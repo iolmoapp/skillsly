@@ -7,7 +7,7 @@ One shared agent skills catalog to create, toggle, sync, and delete skills every
 ## Features
 
 - **Single source of truth for every skill:** Scans `~/.agents/skills` recursively (including nested skill packs) and syncs enabled skills across Antigravity, Pi, OpenCode, Codex, Claude Code, and Paseo Bots.
-- **Bidirectional CLI & Bot synchronization:** Keeps `~/.pi/agent/skills`, `~/.config/opencode/skills`, `~/.gemini/config/skills`, `~/.codex/skills` (preserving `.system`), `~/.claude/skills`, and Paseo Bot workspaces in sync via self-contained skill copies (auto-refreshed on change; no symlinks, so harnesses that block reads in `~/.agents` still load them) and native disable rules. Adding a skill on any platform imports it into `~/.agents/skills` and syncs it everywhere automatically.
+- **Bidirectional CLI & Bot synchronization:** Keeps `~/.pi/agent/skills`, `~/.config/opencode/skills`, `~/.codex/skills` (preserving `.system`), and `~/.claude/skills` in sync via realpath-deduplicated symlinks (zero duplicate-skill collisions with `~/.agents/skills`), while fanning out auto-refreshed real copies for `~/.gemini/config/skills` (Antigravity) and Paseo Bot workspaces (avoiding Antigravity's `~/.agents` path boundary) alongside native disable rules. Adding a skill on any platform imports it into `~/.agents/skills` and syncs it everywhere automatically.
 - **Per-session Paseo isolation (cooperates with MCPsly):** Per-session shadow config directories (`PI_CODING_AGENT_DIR`, `CODEX_HOME`, `OPENCODE_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, `PASEO_AGY_GEMINI_DIR` / `--gemini-dir`) let you disable any skill for one Paseo session without affecting other sessions or standalone terminal CLIs.
 - **In-session & pre-send `SKILLsly` composer pill (session-only):** Toggle any skill right above the composer for **this session only** — before sending the first message in a new conversation (beside **Import session** and **MCPsly**, and on the New Workspace screen) as well as in any active session.
 - **Desktop, Web, iOS & Android:** 100% React Native & Paseo UI components — anchored popover on Desktop/Web, native bottom sheet on iOS/Android, with search filtering, batch `All on` / `All off`, per-platform sync controls, and real-time cross-device sync.
@@ -27,12 +27,12 @@ One shared agent skills catalog to create, toggle, sync, and delete skills every
 
 | Platform | Standalone CLI Sync | Disable Override | Per-Session Isolation |
 | --- | --- | --- | --- |
-| **Antigravity (`agy`)** | `~/.gemini/config/skills` | Copy sync | `--gemini-dir` / `PASEO_AGY_GEMINI_DIR` |
-| **Pi (`pi`)** | `~/.pi/agent/skills` | `settings.json` `skills` | `PI_CODING_AGENT_DIR` shadow |
-| **OpenCode (`opencode`)** | `~/.config/opencode/skills` | `opencode.json` `permission.skill` | `OPENCODE_CONFIG_DIR` + wrap |
-| **Codex (`codex`)** | `~/.codex/skills` (keeps `.system`) | `config.toml` `[[skills.config]]` | `CODEX_HOME` shadow |
-| **Claude Code (`claude`)** | `~/.claude/skills` | `settings.json` `skillOverrides` | `CLAUDE_CONFIG_DIR` shadow |
-| **Paseo Bots** | `bots/*/workspace/.agents/skills` | Copy sync + hook | Per-session switches |
+| **Antigravity (`agy`)** | `~/.gemini/config/skills` (real copies) | Copy sync | `--gemini-dir` / `PASEO_AGY_GEMINI_DIR` |
+| **Pi (`pi`)** | `~/.pi/agent/skills` (symlinks) | `settings.json` `skills` | `PI_CODING_AGENT_DIR` shadow |
+| **OpenCode (`opencode`)** | `~/.config/opencode/skills` (symlinks) | `opencode.json` `permission.skill` | `OPENCODE_CONFIG_DIR` + wrap |
+| **Codex (`codex`)** | `~/.codex/skills` (symlinks, keeps `.system`) | `config.toml` `[[skills.config]]` | `CODEX_HOME` shadow |
+| **Claude Code (`claude`)** | `~/.claude/skills` (symlinks) | `settings.json` `skillOverrides` | `CLAUDE_CONFIG_DIR` shadow |
+| **Paseo Bots** | `bots/*/workspace/.agents/skills` (real copies) | Copy sync + hook | Per-session switches |
 
 ## Requirements
 
