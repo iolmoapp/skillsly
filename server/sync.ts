@@ -78,6 +78,10 @@ function geminiSkillsDir(): string {
   return path.join(homedir(), ".gemini", "config", "skills");
 }
 
+function antigravitlySkillsDir(): string {
+  return path.join(paseoHomeDir(), "plugin-data", "antigravitly", "skills");
+}
+
 function paseoBotsRootDir(): string {
   return path.join(paseoHomeDir(), "plugin-data", "personal-assistants", "bots");
 }
@@ -129,6 +133,12 @@ function detectPlatformInstalled(id: SyncPlatformId): boolean {
       return Boolean(resolveExecutableOnHost("pi")) || existsSync(piAgentDir());
     case "antigravity":
       return Boolean(resolveExecutableOnHost("agy")) || existsSync(path.join(home, ".gemini"));
+    case "antigravitly":
+      return (
+        existsSync(path.join(paseoHomeDir(), "plugin-data", "antigravitly")) ||
+        existsSync(path.join(paseoHomeDir(), "plugins", "antigravitly")) ||
+        Boolean(resolveExecutableOnHost("gem"))
+      );
     case "codex":
       return Boolean(resolveExecutableOnHost("codex")) || existsSync(codexHomeDir());
     case "opencode":
@@ -157,6 +167,10 @@ function platformMeta(id: SyncPlatformId): {
     case "antigravity": {
       const dir = geminiSkillsDir();
       return { label: "Antigravity CLI", skillsPath: dir, dirs: [dir] };
+    }
+    case "antigravitly": {
+      const dir = antigravitlySkillsDir();
+      return { label: "Gemini (Antigravitly)", skillsPath: dir, dirs: [dir] };
     }
     case "codex": {
       const dir = path.join(codexHomeDir(), "skills");

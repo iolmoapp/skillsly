@@ -1,8 +1,8 @@
 {
   "name": "skillsly",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "private": true,
-  "description": "Single source of truth for shared agent skills across Paseo agents, Bots, and standalone CLIs (Pi, OpenCode, Antigravity, Codex, Claude Code) — create, toggle, sync, and delete skills everywhere.",
+  "description": "Single source of truth for shared agent skills across Paseo agents, Bots, and standalone CLIs (Pi, OpenCode, Antigravity, Gemini, Codex, Claude Code) — create, toggle, sync, and delete skills everywhere.",
   "license": "MIT",
   "repository": {
     "type": "git",

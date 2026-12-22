@@ -517,6 +517,17 @@ function prepareAntigravityShadow(
   };
 }
 
+function prepareAntigravitlyShadow(
+  request: PluginSessionOpenRequest,
+  enabledSkills: readonly ParsedSkill[],
+): SessionIsolationPatch {
+  const sessionSkillsDir = path.join(sessionRoot(request.agentId, "antigravitly"), "skills");
+  syncSkillLinksDir(sessionSkillsDir, enabledSkills, "symlink");
+  return {
+    env: { SKILLSLY_SKILLS_DIR: sessionSkillsDir },
+  };
+}
+
 export function prepareSessionSkillIsolation(
   request: PluginSessionOpenRequest,
   allSkills: readonly ParsedSkill[],
@@ -548,6 +559,8 @@ export function prepareSessionSkillIsolation(
         return enabledPlatforms.has("antigravity")
           ? prepareAntigravityShadow(request, enabledSkills)
           : {};
+      case "antigravitly":
+        return prepareAntigravitlyShadow(request, enabledSkills);
       default:
         return {};
     }

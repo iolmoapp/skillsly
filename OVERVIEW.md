@@ -1,6 +1,6 @@
 SKILLsly gives every Paseo agent, subagent, Bot, and standalone terminal CLI one shared agent skills catalog — letting you create brand-new shared skills, toggle them per session, sync bidirectionally across platforms, and permanently delete skills everywhere with confirmation right from Paseo's top-left sidebar or Settings.
 
-Maintain your skills once in `~/.agents/skills` (or add a skill on any CLI or Paseo Bot) and keep Antigravity, Pi, OpenCode, Codex, Claude Code, and Paseo Bots synchronized automatically.
+Maintain your skills once in `~/.agents/skills` (or add a skill on any CLI or Paseo Bot) and keep Antigravity, Gemini (`antigravitly`), Pi, OpenCode, Codex, Claude Code, and Paseo Bots synchronized automatically.
 
 ## Per-session switches and general defaults
 
@@ -22,6 +22,7 @@ When **Bidirectional sync across terminal CLIs & Bots** is enabled in **Settings
   - **Pi CLI** (`~/.pi/agent/skills` + `~/.pi/agent/settings.json` skill exclusions)
   - **OpenCode** (`~/.config/opencode/skills` + `~/.config/opencode/opencode.json` `permission.skill`)
   - **Antigravity CLI** (`~/.gemini/config/skills`)
+  - **Gemini (Antigravitly)** (`$PASEO_HOME/plugin-data/antigravitly/skills` + per-session `SKILLSLY_SKILLS_DIR` isolation)
   - **Codex CLI** (`~/.codex/skills` + `# skillsly:start ... # skillsly:end` `[[skills.config]]` block in `~/.codex/config.toml`)
   - **Claude Code CLI** (`~/.claude/skills` + `skillOverrides` in `~/.claude/settings.json`)
   - **Paseo Bots** (`$PASEO_HOME/plugin-data/personal-assistants/bots/*/workspace/.agents/skills`)

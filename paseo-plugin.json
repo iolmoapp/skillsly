@@ -1,7 +1,7 @@
 {
   "id": "skillsly",
   "name": "SKILLsly",
-  "description": "Single source of truth for shared agent skills across Paseo agents, Bots, and standalone CLIs (Pi, OpenCode, Antigravity, Codex, Claude Code) — create, toggle, sync, and delete skills everywhere.",
+  "description": "Single source of truth for shared agent skills across Paseo agents, Bots, and standalone CLIs (Pi, OpenCode, Antigravity, Gemini, Codex, Claude Code) — create, toggle, sync, and delete skills everywhere.",
   "icon": "assets/icon.png",
   "media": [
     "assets/hero.png",

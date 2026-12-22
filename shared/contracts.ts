@@ -18,6 +18,7 @@ export const skillslySettings = defineSettings({
 export const SYNC_PLATFORM_IDS = [
   "pi",
   "antigravity",
+  "antigravitly",
   "codex",
   "opencode",
   "claude",
