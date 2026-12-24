@@ -25,12 +25,14 @@ import {
   deleteSkillRpc,
   getListingAssetsRpc,
   getSessionStateRpc,
+  getSkillDetailRpc,
   getSyncStatusRpc,
   runSyncRpc,
   setSkillsRpc,
   skillslySettings,
   stateChangesSub,
   type SyncPlatformId,
+  updateSkillRpc,
 } from "../shared/contracts";
 import { setSkillslyIconUri } from "./draft-pill";
 import { setCachedTheme } from "./theme-store";
@@ -38,6 +40,7 @@ import { ToggleSwitch } from "./toggle-switch";
 
 const PROVIDER_BADGES = [
   { label: "Antigravity", detail: "Paseo --gemini-dir + agy CLI sync" },
+  { label: "Gem CLI", detail: "~/.gem/skills symlink sync" },
   { label: "Pi", detail: "Paseo PI_CODING_AGENT_DIR + pi CLI" },
   { label: "OpenCode", detail: "Paseo OPENCODE_CONFIG_DIR + CLI sync" },
   { label: "Codex", detail: "Paseo CODEX_HOME + skills.config sync" },
@@ -57,18 +60,22 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const fetchSyncStatus = useRpc(getSyncStatusRpc);
   const triggerSync = useRpc(runSyncRpc);
   const createSkill = useRpc(createSkillRpc);
+  const fetchSkillDetail = useRpc(getSkillDetailRpc);
+  const updateSkill = useRpc(updateSkillRpc);
   const deleteSkill = useRpc(deleteSkillRpc);
   const toast = useToast();
 
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [draftDir, setDraftDir] = useState(DEFAULT_SKILLS_DIR);
   const [skillFilter, setSkillFilter] = useState("");
-  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [editorModalOpen, setEditorModalOpen] = useState(false);
+  const [editingOriginalName, setEditingOriginalName] = useState<string | null>(null);
+  const [loadingSkillDetail, setLoadingSkillDetail] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newInstructions, setNewInstructions] = useState("");
   const [newEnabledByDefault, setNewEnabledByDefault] = useState(true);
-  const [createError, setCreateError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -141,28 +148,85 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
     },
   });
 
-  const createMutation = useMutation({
-    mutationFn: () =>
-      createSkill({
+  const resetForm = useCallback(() => {
+    setEditingOriginalName(null);
+    setLoadingSkillDetail(false);
+    setNewName("");
+    setNewDescription("");
+    setNewInstructions("");
+    setNewEnabledByDefault(true);
+    setFormError(null);
+  }, []);
+
+  const openAddModal = useCallback(() => {
+    resetForm();
+    setEditorModalOpen(true);
+  }, [resetForm]);
+
+  const openEditModal = useCallback(
+    async (skillName: string) => {
+      setEditingOriginalName(skillName);
+      setNewName(skillName);
+      setNewDescription("");
+      setNewInstructions("");
+      setFormError(null);
+      setLoadingSkillDetail(true);
+      setEditorModalOpen(true);
+      try {
+        const detail = await fetchSkillDetail({ name: skillName });
+        setNewName(detail.name);
+        setNewDescription(detail.description);
+        setNewInstructions(detail.instructions);
+        setNewEnabledByDefault(detail.defaultEnabled);
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : "Failed to load skill");
+      } finally {
+        setLoadingSkillDetail(false);
+      }
+    },
+    [fetchSkillDetail],
+  );
+
+  const saveSkillMutation = useMutation({
+    mutationFn: async () => {
+      if (editingOriginalName) {
+        return updateSkill({
+          originalName: editingOriginalName,
+          name: newName.trim(),
+          description: newDescription.trim(),
+          instructions: newInstructions,
+          enabledByDefault: newEnabledByDefault,
+        });
+      }
+      return createSkill({
         name: newName.trim(),
         ...(newDescription.trim() ? { description: newDescription.trim() } : {}),
         instructions: newInstructions,
         enabledByDefault: newEnabledByDefault,
-      }),
+      });
+    },
     onSuccess: (nextData) => {
-      const createdName = newName.trim();
+      const savedName = newName.trim();
+      const wasEdit = Boolean(editingOriginalName);
       queryClient.setQueryData(["skillsly", "global"], nextData);
       void queryClient.invalidateQueries({ queryKey: ["skillsly", "sync"] });
-      setAddModalOpen(false);
-      setNewName("");
-      setNewDescription("");
-      setNewInstructions("");
-      setNewEnabledByDefault(true);
-      setCreateError(null);
-      toast.show(`Created "${createdName}" and synced across platforms`, { variant: "success" });
+      setEditorModalOpen(false);
+      resetForm();
+      toast.show(
+        wasEdit
+          ? `Updated "${savedName}" and synced across platforms`
+          : `Created "${savedName}" and synced across platforms`,
+        { variant: "success" },
+      );
     },
     onError: (err) => {
-      setCreateError(err instanceof Error ? err.message : "Failed to create skill");
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : editingOriginalName
+            ? "Failed to update skill"
+            : "Failed to create skill",
+      );
     },
   });
 
@@ -290,9 +354,9 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
       rowControls: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
-        gap: 10,
+        gap: 6,
       },
-      trashBtn: {
+      iconBtn: {
         width: 28,
         height: 28,
         borderRadius: 7,
@@ -578,7 +642,7 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
         <SettingsCard>
           <SettingsSwitch
             label="Bidirectional sync across terminal CLIs & Bots"
-            hint="Keeps Pi, OpenCode, Antigravity, Codex, Claude Code CLIs, and Paseo Bots in sync with General Settings defaults, and imports any skill added on any platform while isolating per-session Paseo switches."
+            hint="Keeps Pi, OpenCode, Antigravity, Gem, Codex, Claude Code CLIs, and Paseo Bots in sync with General Settings defaults, and imports any skill added on any platform while isolating per-session Paseo switches."
             value={settingsValues?.syncCliConfigs ?? true}
             onValueChange={(next) => void toggleSyncCliConfigs(next)}
             disabled={settings.status !== "ready" || settings.saving}
@@ -616,10 +680,7 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add a new shared skill"
-              onPress={() => {
-                setCreateError(null);
-                setAddModalOpen(true);
-              }}
+              onPress={openAddModal}
               style={({ pressed }) => [
                 styles.actionBtn,
                 styles.actionBtnPrimary,
@@ -714,6 +775,18 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
                     />
                     <Pressable
                       accessibilityRole="button"
+                      accessibilityLabel={`Edit ${skill.name}`}
+                      onPress={() => void openEditModal(skill.name)}
+                      hitSlop={6}
+                      style={({ pressed }) => [
+                        styles.iconBtn,
+                        { opacity: pressed ? 0.7 : 1 },
+                      ]}
+                    >
+                      <Icon name="Pencil" size={14} color={colors.foregroundMuted} />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
                       accessibilityLabel={`Delete ${skill.name} from everywhere`}
                       onPress={() => {
                         setDeleteError(null);
@@ -721,7 +794,7 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
                       }}
                       hitSlop={6}
                       style={({ pressed }) => [
-                        styles.trashBtn,
+                        styles.iconBtn,
                         { opacity: pressed ? 0.7 : 1 },
                       ]}
                     >
@@ -824,122 +897,144 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
       ) : null}
 
       <Modal
-        open={addModalOpen}
+        open={editorModalOpen}
         onOpenChange={(open) => {
-          if (!createMutation.isPending) {
-            setAddModalOpen(open);
-            if (!open) setCreateError(null);
+          if (!saveSkillMutation.isPending) {
+            setEditorModalOpen(open);
+            if (!open) resetForm();
           }
         }}
-        title="Add new shared skill"
-        icon={<Icon name="Sparkles" size={16} color={colors.accent} />}
+        title={editingOriginalName ? `Edit skill: ${editingOriginalName}` : "Add new shared skill"}
+        icon={
+          <Icon
+            name={editingOriginalName ? "Pencil" : "Sparkles"}
+            size={16}
+            color={colors.accent}
+          />
+        }
       >
         <Modal.Content>
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Skill name</Text>
-            <TextInput
-              value={newName}
-              onChangeText={(text) => {
-                setNewName(text);
-                if (createError) setCreateError(null);
-              }}
-              placeholder="e.g. code-review"
-              placeholderTextColor={colors.foregroundMuted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={styles.modalInput}
-            />
-            <Text style={styles.fieldHint}>
-              Letters, digits, ".", "_", or "-". Saved to{" "}
-              {stateQuery.data?.skillsDir ?? DEFAULT_SKILLS_DIR}/{"<name>"}/SKILL.md and synced everywhere.
-            </Text>
-          </View>
-
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Description (optional)</Text>
-            <TextInput
-              value={newDescription}
-              onChangeText={setNewDescription}
-              placeholder="When should agents use this skill?"
-              placeholderTextColor={colors.foregroundMuted}
-              style={styles.modalInput}
-            />
-          </View>
-
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Instructions (SKILL.md)</Text>
-            <TextInput
-              value={newInstructions}
-              onChangeText={(text) => {
-                setNewInstructions(text);
-                if (createError) setCreateError(null);
-              }}
-              placeholder="Write instructions in Markdown, or paste a complete SKILL.md…"
-              placeholderTextColor={colors.foregroundMuted}
-              multiline
-              numberOfLines={7}
-              style={[styles.modalInput, styles.modalTextarea]}
-            />
-          </View>
-
-          <View style={styles.modalToggleRow}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.fieldLabel}>Enable by default</Text>
-              <Text style={styles.fieldHint}>
-                Immediately sync across all enabled CLIs, Bots, and new Paseo sessions.
-              </Text>
+          {loadingSkillDetail ? (
+            <View style={{ padding: 28, alignItems: "center", gap: 10 }}>
+              <ActivityIndicator color={colors.accent} />
+              <Text style={styles.fieldHint}>Loading SKILL.md…</Text>
             </View>
-            <ToggleSwitch
-              value={newEnabledByDefault}
-              onValueChange={setNewEnabledByDefault}
-              accessibilityLabel="Enable new skill by default"
-              theme={theme}
-            />
-          </View>
+          ) : (
+            <>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Skill name</Text>
+                <TextInput
+                  value={newName}
+                  onChangeText={(text) => {
+                    setNewName(text);
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="e.g. code-review"
+                  placeholderTextColor={colors.foregroundMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={styles.modalInput}
+                />
+                <Text style={styles.fieldHint}>
+                  Letters, digits, ".", "_", or "-". Saved to{" "}
+                  {stateQuery.data?.skillsDir ?? DEFAULT_SKILLS_DIR}/{"<name>"}/SKILL.md and synced
+                  everywhere.
+                </Text>
+              </View>
 
-          {createError ? <Text style={styles.modalError}>{createError}</Text> : null}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Description (optional)</Text>
+                <TextInput
+                  value={newDescription}
+                  onChangeText={setNewDescription}
+                  placeholder="When should agents use this skill?"
+                  placeholderTextColor={colors.foregroundMuted}
+                  style={styles.modalInput}
+                />
+              </View>
 
-          <View style={styles.modalActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Cancel creating skill"
-              disabled={createMutation.isPending}
-              onPress={() => {
-                setAddModalOpen(false);
-                setCreateError(null);
-              }}
-              style={({ pressed }) => [styles.modalBtn, { opacity: pressed ? 0.75 : 1 }]}
-            >
-              <Text style={styles.actionBtnText}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Create and sync skill"
-              disabled={
-                createMutation.isPending || !newName.trim() || !newInstructions.trim()
-              }
-              onPress={() => {
-                setCreateError(null);
-                createMutation.mutate();
-              }}
-              style={({ pressed }) => [
-                styles.modalBtn,
-                styles.actionBtnPrimary,
-                {
-                  opacity:
-                    createMutation.isPending || !newName.trim() || !newInstructions.trim()
-                      ? 0.45
-                      : pressed
-                        ? 0.8
-                        : 1,
-                },
-              ]}
-            >
-              <Text style={styles.actionBtnPrimaryText}>
-                {createMutation.isPending ? "Creating…" : "Create & sync"}
-              </Text>
-            </Pressable>
-          </View>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Instructions (SKILL.md)</Text>
+                <TextInput
+                  value={newInstructions}
+                  onChangeText={(text) => {
+                    setNewInstructions(text);
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="Write instructions in Markdown, or paste a complete SKILL.md…"
+                  placeholderTextColor={colors.foregroundMuted}
+                  multiline
+                  numberOfLines={7}
+                  style={[styles.modalInput, styles.modalTextarea]}
+                />
+              </View>
+
+              <View style={styles.modalToggleRow}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.fieldLabel}>Enable by default</Text>
+                  <Text style={styles.fieldHint}>
+                    Immediately sync across all enabled CLIs, Bots, and new Paseo sessions.
+                  </Text>
+                </View>
+                <ToggleSwitch
+                  value={newEnabledByDefault}
+                  onValueChange={setNewEnabledByDefault}
+                  accessibilityLabel="Enable skill by default"
+                  theme={theme}
+                />
+              </View>
+
+              {formError ? <Text style={styles.modalError}>{formError}</Text> : null}
+
+              <View style={styles.modalActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel editing skill"
+                  disabled={saveSkillMutation.isPending}
+                  onPress={() => {
+                    setEditorModalOpen(false);
+                    resetForm();
+                  }}
+                  style={({ pressed }) => [styles.modalBtn, { opacity: pressed ? 0.75 : 1 }]}
+                >
+                  <Text style={styles.actionBtnText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={editingOriginalName ? "Save and sync skill" : "Create and sync skill"}
+                  disabled={
+                    saveSkillMutation.isPending || !newName.trim() || !newInstructions.trim()
+                  }
+                  onPress={() => {
+                    setFormError(null);
+                    saveSkillMutation.mutate();
+                  }}
+                  style={({ pressed }) => [
+                    styles.modalBtn,
+                    styles.actionBtnPrimary,
+                    {
+                      opacity:
+                        saveSkillMutation.isPending || !newName.trim() || !newInstructions.trim()
+                          ? 0.45
+                          : pressed
+                            ? 0.8
+                            : 1,
+                    },
+                  ]}
+                >
+                  <Text style={styles.actionBtnPrimaryText}>
+                    {saveSkillMutation.isPending
+                      ? editingOriginalName
+                        ? "Saving…"
+                        : "Creating…"
+                      : editingOriginalName
+                        ? "Save & sync"
+                        : "Create & sync"}
+                  </Text>
+                </Pressable>
+              </View>
+            </>
+          )}
         </Modal.Content>
       </Modal>
 
@@ -960,7 +1055,7 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
           </Text>
           <Text style={styles.modalMutedText}>
             This deletes the skill folder from {stateQuery.data?.skillsDir ?? DEFAULT_SKILLS_DIR} and
-            removes it from Pi, Antigravity, Codex, OpenCode, Claude Code, and Paseo Bots. This
+            removes it from Pi, Antigravity, Gem, Codex, OpenCode, Claude Code, and Paseo Bots. This
             cannot be undone.
           </Text>
 

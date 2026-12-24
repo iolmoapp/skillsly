@@ -30,10 +30,13 @@ import {
   isSkillslyCopy,
   loadSkillsCatalog,
   materializeSkillCopy,
+  parseSkillFrontmatter,
   type ParsedSkill,
   readJsonSafe,
+  readSkillDetailFromVault,
   resolveSkillsDir,
   scanSkillsDirectory,
+  updateSkillInVault,
 } from "./skills";
 import type { SkillslyStateStore } from "./state";
 import { replaceSkillslyCodexBlock } from "./toml";
@@ -80,6 +83,14 @@ function geminiSkillsDir(): string {
 
 function antigravitlySkillsDir(): string {
   return path.join(paseoHomeDir(), "plugin-data", "antigravitly", "skills");
+}
+
+function gemHomeDir(): string {
+  return process.env.GEM_HOME?.trim() || path.join(homedir(), ".gem");
+}
+
+function gemSkillsDir(): string {
+  return path.join(gemHomeDir(), "skills");
 }
 
 function paseoBotsRootDir(): string {
@@ -136,9 +147,10 @@ function detectPlatformInstalled(id: SyncPlatformId): boolean {
     case "antigravitly":
       return (
         existsSync(path.join(paseoHomeDir(), "plugin-data", "antigravitly")) ||
-        existsSync(path.join(paseoHomeDir(), "plugins", "antigravitly")) ||
-        Boolean(resolveExecutableOnHost("gem"))
+        existsSync(path.join(paseoHomeDir(), "plugins", "antigravitly"))
       );
+    case "gem":
+      return Boolean(resolveExecutableOnHost("gem")) || existsSync(gemHomeDir());
     case "codex":
       return Boolean(resolveExecutableOnHost("codex")) || existsSync(codexHomeDir());
     case "opencode":
@@ -171,6 +183,10 @@ function platformMeta(id: SyncPlatformId): {
     case "antigravitly": {
       const dir = antigravitlySkillsDir();
       return { label: "Gemini (Antigravitly)", skillsPath: dir, dirs: [dir] };
+    }
+    case "gem": {
+      const dir = gemSkillsDir();
+      return { label: "Gem CLI", skillsPath: dir, dirs: [dir] };
     }
     case "codex": {
       const dir = path.join(codexHomeDir(), "skills");
@@ -425,6 +441,72 @@ export class SkillslySyncManager {
       }
       this.onCatalogChanged();
       return created.name;
+    });
+  }
+
+  /**
+   * Edits an existing skill's SKILL.md (and handles optional renames cleanly across all platforms).
+   */
+  async updateSkill(input: {
+    originalName: string;
+    name: string;
+    description?: string;
+    instructions: string;
+    enabledByDefault?: boolean;
+  }): Promise<string> {
+    return this.runSerialized(async () => {
+      const cfg = await this.readConfig();
+      const canonicalDir = resolveSkillsDir(cfg.skillsDir);
+      const realCanonicalDir = safeRealpath(canonicalDir);
+      const beforeCatalog = loadSkillsCatalog(cfg.skillsDir);
+      const matched = beforeCatalog.skills.find((s) => s.name === input.originalName.trim());
+      const matchedDir = matched?.dirPath ?? null;
+      const matchedRealDir = matchedDir ? safeRealpath(matchedDir) : null;
+      const matchedBase = matchedDir ? path.basename(matchedDir) : null;
+      const matchedSkillFile = matched?.skillFile ?? null;
+
+      this.markSelfWrite(canonicalDir);
+      for (const id of SYNC_PLATFORM_IDS) {
+        for (const dir of platformMeta(id).dirs) {
+          this.markSelfWrite(dir);
+        }
+      }
+
+      const updated = updateSkillInVault(cfg.skillsDir, input);
+
+      if (updated.renamed) {
+        for (const id of SYNC_PLATFORM_IDS) {
+          const meta = platformMeta(id);
+          for (const dir of meta.dirs) {
+            if (!existsSync(dir) || safeRealpath(dir) === realCanonicalDir) continue;
+            this.removeSkillFromTargetDir(
+              dir,
+              input.originalName.trim(),
+              matchedBase,
+              matchedDir,
+              matchedRealDir,
+            );
+          }
+          this.removeSkillFromPlatformDisableConfig(
+            id,
+            input.originalName.trim(),
+            matchedBase,
+            matchedSkillFile,
+          );
+        }
+        this.store.renameSkill(input.originalName.trim(), updated.name);
+      }
+
+      if (typeof input.enabledByDefault === "boolean") {
+        const loaded = loadSkillsCatalog(cfg.skillsDir);
+        this.store.applyDefaultUpdates({ [updated.name]: input.enabledByDefault }, loaded.skills);
+      }
+
+      if (cfg.syncCliConfigs) {
+        await this.syncNowUnlocked();
+      }
+      this.onCatalogChanged();
+      return updated.name;
     });
   }
 

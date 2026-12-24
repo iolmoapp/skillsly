@@ -19,6 +19,7 @@ export const SYNC_PLATFORM_IDS = [
   "pi",
   "antigravity",
   "antigravitly",
+  "gem",
   "codex",
   "opencode",
   "claude",
@@ -117,6 +118,33 @@ export const reloadSessionRpc = defineRpc({
 export const createSkillRpc = defineRpc({
   name: "skillsly.skill.create",
   input: z.object({
+    name: z.string().min(1).max(64),
+    description: z.string().max(400).optional(),
+    instructions: z.string().min(1).max(50_000),
+    enabledByDefault: z.boolean().optional(),
+  }),
+  output: SessionStatePayloadSchema,
+});
+
+export const getSkillDetailRpc = defineRpc({
+  name: "skillsly.skill.get",
+  input: z.object({
+    name: z.string().min(1).max(128),
+  }),
+  output: z.object({
+    name: z.string(),
+    description: z.string(),
+    instructions: z.string(),
+    relPath: z.string(),
+    pack: z.string().optional(),
+    defaultEnabled: z.boolean(),
+  }),
+});
+
+export const updateSkillRpc = defineRpc({
+  name: "skillsly.skill.update",
+  input: z.object({
+    originalName: z.string().min(1).max(128),
     name: z.string().min(1).max(64),
     description: z.string().max(400).optional(),
     instructions: z.string().min(1).max(50_000),

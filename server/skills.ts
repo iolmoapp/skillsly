@@ -283,6 +283,107 @@ export function createSkillInVault(
 }
 
 /**
+ * Reads an existing skill's editable metadata and markdown body from the canonical vault.
+ */
+export function readSkillDetailFromVault(
+  configuredDir: string | undefined,
+  skillName: string,
+): {
+  name: string;
+  description: string;
+  instructions: string;
+  relPath: string;
+  pack?: string;
+  dirPath: string;
+  skillFile: string;
+} {
+  const trimmed = skillName.trim();
+  const catalog = loadSkillsCatalog(configuredDir);
+  const matched = catalog.skills.find((s) => s.name === trimmed);
+  if (!matched || !existsSync(matched.skillFile)) {
+    throw new Error(`Skill "${trimmed}" was not found.`);
+  }
+  const raw = readFileSync(matched.skillFile, "utf8");
+  const frontmatterMatch = raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  const meta = parseSkillFrontmatter(raw);
+  const body = frontmatterMatch ? raw.slice(frontmatterMatch[0].length).trim() : raw.trim();
+  return {
+    name: matched.name,
+    description: meta.description ?? matched.description ?? "",
+    instructions: body,
+    relPath: matched.relPath,
+    ...(matched.pack ? { pack: matched.pack } : {}),
+    dirPath: matched.dirPath,
+    skillFile: matched.skillFile,
+  };
+}
+
+/**
+ * Updates an existing skill's SKILL.md (and safely renames its folder if the name changed)
+ * inside the canonical vault, preserving any sibling scripts or assets inside the folder.
+ */
+export function updateSkillInVault(
+  configuredDir: string | undefined,
+  input: { originalName: string; name: string; description?: string; instructions: string },
+): {
+  skillsDir: string;
+  dirPath: string;
+  previousDirPath: string;
+  name: string;
+  renamed: boolean;
+} {
+  const originalName = input.originalName.trim();
+  const nextName = validateSkillName(input.name);
+  const instructions = input.instructions.trim();
+  if (!instructions) {
+    throw new Error("Skill instructions cannot be empty.");
+  }
+
+  const skillsDir = resolveSkillsDir(configuredDir);
+  const catalog = loadSkillsCatalog(configuredDir);
+  const matched = catalog.skills.find((s) => s.name === originalName);
+  if (!matched || !existsSync(matched.skillFile)) {
+    throw new Error(`Skill "${originalName}" was not found.`);
+  }
+  if (!isStrictlyInsideDir(matched.dirPath, skillsDir)) {
+    throw new Error(`Refusing to edit skill outside ${skillsDir}.`);
+  }
+
+  const renamed = nextName !== originalName;
+  if (renamed && catalog.skills.some((s) => s.name === nextName)) {
+    throw new Error(`Skill "${nextName}" already exists.`);
+  }
+
+  let targetDir = matched.dirPath;
+  if (renamed) {
+    const parentDir = path.dirname(matched.dirPath);
+    const candidateDir = path.resolve(parentDir, nextName);
+    if (!isStrictlyInsideDir(candidateDir, skillsDir)) {
+      throw new Error("Invalid destination path for renamed skill.");
+    }
+    if (existsSync(candidateDir) && path.resolve(candidateDir) !== path.resolve(matched.dirPath)) {
+      throw new Error(`A folder named "${nextName}" already exists in ${parentDir}.`);
+    }
+    renameSync(matched.dirPath, candidateDir);
+    targetDir = candidateDir;
+  }
+
+  const content = buildSkillMarkdown(nextName, input.description, instructions);
+  const targetSkillFile = path.join(targetDir, "SKILL.md");
+  const tmpFile = `${targetSkillFile}.skillsly.${process.pid}.tmp`;
+  writeFileSync(tmpFile, content, { encoding: "utf8", mode: 0o644 });
+  renameSync(tmpFile, targetSkillFile);
+
+  return {
+    skillsDir,
+    dirPath: targetDir,
+    previousDirPath: matched.dirPath,
+    name: nextName,
+    renamed,
+  };
+}
+
+/**
  * Permanently removes a skill directory from the canonical vault, verifying strict containment.
  */
 export function deleteSkillFromVault(

@@ -4,7 +4,7 @@ import {
   cleanupSessionShadowDir,
   prepareSessionSkillIsolation,
 } from "./server/isolation";
-import { loadSkillsCatalog } from "./server/skills";
+import { loadSkillsCatalog, readSkillDetailFromVault } from "./server/skills";
 import { SkillslyStateStore } from "./server/state";
 import { SkillslySyncManager, type SyncRuntimeConfig } from "./server/sync";
 import {
@@ -13,6 +13,7 @@ import {
   deleteSkillRpc,
   getListingAssetsRpc,
   getSessionStateRpc,
+  getSkillDetailRpc,
   getSyncStatusRpc,
   reloadSessionRpc,
   runSyncRpc,
@@ -20,6 +21,7 @@ import {
   setSkillsRpc,
   skillslySettings,
   stateChangesSub,
+  updateSkillRpc,
 } from "./shared/contracts";
 
 type PaseoApi = PluginHookContext["paseo"];
@@ -277,6 +279,26 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(createSkillRpc, async (input) => {
     await syncManager.createSkill(input);
+    return buildStatePayload({});
+  });
+
+  server.handle(getSkillDetailRpc, async ({ name }) => {
+    const runtime = await readRuntimeSettings();
+    const detail = readSkillDetailFromVault(runtime.skillsDir, name);
+    const catalog = loadSkillsCatalog(runtime.skillsDir);
+    const entry = catalog.skills.find((s) => s.name === detail.name);
+    return {
+      name: detail.name,
+      description: detail.description,
+      instructions: detail.instructions,
+      relPath: detail.relPath,
+      ...(detail.pack ? { pack: detail.pack } : {}),
+      defaultEnabled: entry ? store.resolveDefault(entry) : true,
+    };
+  });
+
+  server.handle(updateSkillRpc, async (input) => {
+    await syncManager.updateSkill(input);
     return buildStatePayload({});
   });
 
