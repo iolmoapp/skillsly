@@ -313,15 +313,39 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
       inlineActions: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
-        gap: 6,
+        flexWrap: "wrap" as const,
+        gap: 8,
+      },
+      cardToolbar: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        justifyContent: "space-between" as const,
+        flexWrap: "wrap" as const,
+        gap: 8,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+      },
+      cardToolbarHint: {
+        flex: 1,
+        minWidth: 120,
+        fontSize: 12.5,
+        color: colors.foregroundMuted,
       },
       actionBtn: {
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: 7,
+        minHeight: 32,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
         borderWidth: 1,
         borderColor: colors.border,
         backgroundColor: colors.surface2,
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        justifyContent: "center" as const,
+        gap: 5,
+        flexShrink: 0,
       },
       actionBtnPrimary: {
         borderColor: colors.accent,
@@ -329,13 +353,17 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
       },
       actionBtnText: {
         color: colors.foreground,
-        fontSize: 12,
-        fontWeight: "600" as const,
+        fontSize: 12.5,
+        lineHeight: 16,
+        fontWeight: "500" as const,
+        includeFontPadding: false,
       },
       actionBtnPrimaryText: {
         color: colors.accentForeground,
-        fontSize: 12,
-        fontWeight: "600" as const,
+        fontSize: 12.5,
+        lineHeight: 16,
+        fontWeight: "500" as const,
+        includeFontPadding: false,
       },
       actionBtnDanger: {
         borderColor: colors.statusDanger,
@@ -343,12 +371,15 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
       },
       actionBtnDangerText: {
         color: "#ffffff",
-        fontSize: 12,
-        fontWeight: "600" as const,
+        fontSize: 12.5,
+        lineHeight: 16,
+        fontWeight: "500" as const,
+        includeFontPadding: false,
       },
       actionBtnRow: {
         flexDirection: "row" as const,
         alignItems: "center" as const,
+        justifyContent: "center" as const,
         gap: 5,
       },
       rowControls: {
@@ -421,12 +452,17 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
         paddingTop: 4,
       },
       modalBtn: {
+        minHeight: 34,
         paddingHorizontal: 14,
         paddingVertical: 8,
         borderRadius: 8,
         borderWidth: 1,
         borderColor: colors.border,
         backgroundColor: colors.surface2,
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        justifyContent: "center" as const,
+        flexShrink: 0,
       },
       searchRow: {
         flexDirection: "row" as const,
@@ -613,33 +649,37 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection
-        title="Cross-platform CLI & Bot sync"
-        trailing={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Sync skills across all platforms now"
-            disabled={syncNowMutation.isPending || !(settingsValues?.syncCliConfigs ?? true)}
-            onPress={() => syncNowMutation.mutate()}
-            style={({ pressed }) => [
-              styles.actionBtn,
-              {
-                opacity:
-                  syncNowMutation.isPending || !(settingsValues?.syncCliConfigs ?? true)
-                    ? 0.45
-                    : pressed
-                      ? 0.75
-                      : 1,
-              },
-            ]}
-          >
-            <Text style={styles.actionBtnText}>
-              {syncNowMutation.isPending ? "Syncing..." : "Sync now"}
-            </Text>
-          </Pressable>
-        }
-      >
+      <SettingsSection title="Cross-platform CLI & Bot sync">
         <SettingsCard>
+          <View style={styles.cardToolbar}>
+            <Text style={styles.cardToolbarHint} numberOfLines={2}>
+              {syncQuery.data
+                ? `${syncQuery.data.platforms.filter((p) => p.installed && p.enabled).length} active platform${syncQuery.data.platforms.filter((p) => p.installed && p.enabled).length === 1 ? "" : "s"}`
+                : "Sync skills across CLIs and Bots"}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Sync skills across all platforms now"
+              disabled={syncNowMutation.isPending || !(settingsValues?.syncCliConfigs ?? true)}
+              onPress={() => syncNowMutation.mutate()}
+              style={({ pressed }) => [
+                styles.actionBtn,
+                {
+                  opacity:
+                    syncNowMutation.isPending || !(settingsValues?.syncCliConfigs ?? true)
+                      ? 0.45
+                      : pressed
+                        ? 0.75
+                        : 1,
+                },
+              ]}
+            >
+              <Icon name="RefreshCw" size={13} color={colors.foreground} />
+              <Text numberOfLines={1} style={styles.actionBtnText}>
+                {syncNowMutation.isPending ? "Syncing..." : "Sync now"}
+              </Text>
+            </Pressable>
+          </View>
           <SettingsSwitch
             label="Bidirectional sync across terminal CLIs & Bots"
             hint="Keeps Pi, OpenCode, Antigravity, Gem, Codex, Claude Code CLIs, and Paseo Bots in sync with General Settings defaults, and imports any skill added on any platform while isolating per-session Paseo switches."
@@ -675,8 +715,9 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
 
       <SettingsSection
         title={`Default skills for new sessions & CLIs (${enabledCount}/${skills.length})`}
-        trailing={
-          <View style={styles.inlineActions}>
+      >
+        <SettingsCard>
+          <View style={styles.cardToolbar}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add a new shared skill"
@@ -684,15 +725,16 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
               style={({ pressed }) => [
                 styles.actionBtn,
                 styles.actionBtnPrimary,
-                styles.actionBtnRow,
                 { opacity: pressed ? 0.8 : 1 },
               ]}
             >
               <Icon name="Plus" size={13} color={colors.accentForeground} />
-              <Text style={styles.actionBtnPrimaryText}>Add skill</Text>
+              <Text numberOfLines={1} style={styles.actionBtnPrimaryText}>
+                Add skill
+              </Text>
             </Pressable>
             {skills.length > 0 ? (
-              <>
+              <View style={styles.inlineActions}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Enable all default skills"
@@ -703,7 +745,9 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
                     { opacity: allEnabled ? 0.45 : pressed ? 0.75 : 1 },
                   ]}
                 >
-                  <Text style={styles.actionBtnText}>All on</Text>
+                  <Text numberOfLines={1} style={styles.actionBtnText}>
+                    All on
+                  </Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -715,14 +759,13 @@ export function SkillslySettingsScreen({ theme, layout }: PluginSurfaceProps) {
                     { opacity: noneEnabled ? 0.45 : pressed ? 0.75 : 1 },
                   ]}
                 >
-                  <Text style={styles.actionBtnText}>All off</Text>
+                  <Text numberOfLines={1} style={styles.actionBtnText}>
+                    All off
+                  </Text>
                 </Pressable>
-              </>
+              </View>
             ) : null}
           </View>
-        }
-      >
-        <SettingsCard>
           {skills.length > 8 ? (
             <View style={styles.searchRow}>
               <Icon name="Search" size={14} color={colors.foregroundMuted} />
